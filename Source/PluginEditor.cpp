@@ -41,20 +41,17 @@ void ShifterKnobLookAndFeel::drawRotarySlider (juce::Graphics& g,
         valArc.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f,
                               rotaryStartAngle, angle, true);
 
-        // Soft outer glow
         g.setColour (juce::Colour (0xFFE64626).withAlpha (0.28f));
         g.strokePath (valArc, juce::PathStrokeType (8.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-        // Main crisp red-orange LED track
         g.setColour (juce::Colour (0xFFE04222));
         g.strokePath (valArc, juce::PathStrokeType (4.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-        // Subtle top specular core
         g.setColour (juce::Colour (0xFFFF8A6B).withAlpha (0.45f));
         g.strokePath (valArc, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 
-    // 3. Multi-layer 3D cast shadows angled outward & downward (matches angled camera perspective)
+    // 3. Multi-layer 3D cast shadows angled outward & downward
     {
         juce::Path basePath;
         basePath.addEllipse (centre.x + sideX * 0.75f - knobRadius,
@@ -71,7 +68,7 @@ void ShifterKnobLookAndFeel::drawRotarySlider (juce::Graphics& g,
         contactShadow.drawForPath (g, basePath);
     }
 
-    // 4. True 3D extruded cylindrical brushed-chrome side wall ("de lado" perspective!)
+    // 4. True 3D extruded cylindrical brushed-chrome side wall
     {
         const int slices = 14;
         for (int s = slices; s >= 1; --s)
@@ -80,7 +77,6 @@ void ShifterKnobLookAndFeel::drawRotarySlider (juce::Graphics& g,
             const float ox = sideX * t;
             const float oy = sideY * t;
 
-            // Back-to-front metallic shading simulating turned aluminum barrel
             const float shade = 0.55f + 0.45f * std::sin (t * juce::MathConstants<float>::pi);
             juce::Colour topC = juce::Colour::fromFloatRGBA (0.86f * shade, 0.88f * shade, 0.90f * shade, 1.0f);
             juce::Colour botC = juce::Colour::fromFloatRGBA (0.20f * shade, 0.22f * shade, 0.25f * shade, 1.0f);
@@ -99,7 +95,6 @@ void ShifterKnobLookAndFeel::drawRotarySlider (juce::Graphics& g,
                            knobRadius * 2.0f);
         }
 
-        // Crisp dark separation seam where barrel meets faceplate
         g.setColour (juce::Colours::black.withAlpha (0.28f));
         g.drawEllipse (centre.x + sideX - knobRadius,
                        centre.y + sideY - knobRadius,
@@ -120,7 +115,6 @@ void ShifterKnobLookAndFeel::drawRotarySlider (juce::Graphics& g,
         g.fillEllipse (centre.x - knobRadius, centre.y - knobRadius, knobRadius * 2.0f, knobRadius * 2.0f);
     }
 
-    // Inner dark chamfer ring separating chrome bezel from glass face
     const float bezelStep = knobRadius - 5.0f;
     g.setColour (juce::Colour (0xFF4A4F56));
     g.fillEllipse (centre.x - bezelStep - 2.0f, centre.y - bezelStep - 2.0f,
@@ -141,12 +135,10 @@ void ShifterKnobLookAndFeel::drawRotarySlider (juce::Graphics& g,
         g.setGradientFill (faceGrad);
         g.fillEllipse (centre.x - innerR, centre.y - innerR, innerR * 2.0f, innerR * 2.0f);
 
-        // Inner vignette ring (depth around glass perimeter)
         g.setColour (juce::Colours::black.withAlpha (0.45f));
         g.drawEllipse (centre.x - innerR + 1.5f, centre.y - innerR + 1.5f,
                        (innerR - 1.5f) * 2.0f, (innerR - 1.5f) * 2.0f, 3.0f);
 
-        // Top curved glass specular highlight
         juce::Path sheenClip;
         sheenClip.addEllipse (centre.x - innerR, centre.y - innerR, innerR * 2.0f, innerR * 2.0f);
         g.saveState();
@@ -159,7 +151,6 @@ void ShifterKnobLookAndFeel::drawRotarySlider (juce::Graphics& g,
         g.fillEllipse (centre.x - innerR * 0.92f, centre.y - innerR * 0.96f,
                        innerR * 1.84f, innerR * 1.05f);
 
-        // Bottom subtle chrome bounce light inside glass
         juce::ColourGradient bounce (juce::Colours::white.withAlpha (0.06f), centre.x, centre.y + innerR,
                                      juce::Colours::transparentWhite, centre.x, centre.y + innerR * 0.55f,
                                      false);
@@ -235,51 +226,35 @@ AdidDeReverbAudioProcessorEditor::AdidDeReverbAudioProcessorEditor (AdidDeReverb
     setupKnob (dereverbSlider);
     setupKnob (focusSlider);
 
-    // Outward 3D perspective angle so left & right knobs reveal their thick metallic cylinders
     dereverbSlider.getProperties().set ("sideOffsetX", -10.5);
     focusSlider.getProperties().set    ("sideOffsetX",  10.5);
 
     dereverbAttachment = std::make_unique<SliderAttachment> (audioProcessor.apvts, "dereverb", dereverbSlider);
     focusAttachment    = std::make_unique<SliderAttachment> (audioProcessor.apvts, "focus", focusSlider);
 
-    modeButton.setClickingTogglesState (false);
-    modeButton.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
-    modeButton.setColour (juce::TextButton::buttonOnColourId, juce::Colours::transparentBlack);
-    modeButton.setColour (juce::TextButton::textColourOffId, juce::Colours::transparentBlack);
-    modeButton.setColour (juce::TextButton::textColourOnId, juce::Colours::transparentBlack);
-    modeButton.setAlpha (0.0f);
-    modeButton.onClick = [this]
+    auto setupHiddenBtn = [this] (juce::TextButton& b, const juce::String& tip, std::function<void()> cb)
     {
-        if (auto* param = audioProcessor.apvts.getParameter ("mode"))
-        {
-            const float current = param->getValue();
-            const float next = (current < 0.5f) ? 1.0f : 0.0f;
-            param->beginChangeGesture();
-            param->setValueNotifyingHost (next);
-            param->endChangeGesture();
-        }
-        updateModeButtonVisuals();
-        faceplate.repaint();
+        b.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
+        b.setColour (juce::TextButton::buttonOnColourId, juce::Colours::transparentBlack);
+        b.setColour (juce::TextButton::textColourOffId, juce::Colours::transparentBlack);
+        b.setColour (juce::TextButton::textColourOnId, juce::Colours::transparentBlack);
+        b.setAlpha (0.0f);
+        b.setTooltip (tip);
+        b.onClick = std::move (cb);
+        faceplate.addAndMakeVisible (b);
     };
-    faceplate.addAndMakeVisible (modeButton);
 
-    // Sleek top-right UI scale dropdown button (max 200%)
-    scaleButton.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
-    scaleButton.setColour (juce::TextButton::buttonOnColourId, juce::Colours::transparentBlack);
-    scaleButton.setColour (juce::TextButton::textColourOffId, juce::Colours::transparentBlack);
-    scaleButton.setColour (juce::TextButton::textColourOnId, juce::Colours::transparentBlack);
-    scaleButton.setAlpha (0.0f);
-    scaleButton.setTooltip ("Tamano de la interfaz (hasta 200%)");
-    scaleButton.onClick = [this] { showScaleMenu(); };
-    faceplate.addAndMakeVisible (scaleButton);
+    setupHiddenBtn (voiceModeBtn, "Modo VOICE: limpieza equilibrada para voces y dialogos", [this] { setMode (0); });
+    setupHiddenBtn (instModeBtn,  "Modo INST: optimizado para acordeon e instrumentos",       [this] { setMode (1); });
+    setupHiddenBtn (deepModeBtn,  "Modo DEEP: reduccion mas fuerte para cuartos muy vivos",  [this] { setMode (2); });
+    setupHiddenBtn (scaleButton,  "Tamano de la interfaz (hasta 200%)",                      [this] { showScaleMenu(); });
 
     faceplate.setSize (kBaseWidth, kBaseHeight);
     addAndMakeVisible (faceplate);
 
     buildBrushedMetalTexture (kBaseWidth, kBaseHeight);
-    updateModeButtonVisuals();
     applyUiScale (audioProcessor.getUiScale());
-    startTimerHz (24);
+    startTimerHz (30);
 }
 
 AdidDeReverbAudioProcessorEditor::~AdidDeReverbAudioProcessorEditor()
@@ -289,36 +264,46 @@ AdidDeReverbAudioProcessorEditor::~AdidDeReverbAudioProcessorEditor()
     focusSlider.setLookAndFeel (nullptr);
 }
 
+void AdidDeReverbAudioProcessorEditor::setMode (int modeIdx)
+{
+    if (auto* param = audioProcessor.apvts.getParameter ("mode"))
+    {
+        const float norm = static_cast<float> (juce::jlimit (0, 2, modeIdx)) / 2.0f;
+        param->beginChangeGesture();
+        param->setValueNotifyingHost (norm);
+        param->endChangeGesture();
+    }
+    faceplate.repaint();
+}
+
 void AdidDeReverbAudioProcessorEditor::buildBrushedMetalTexture (int width, int height)
 {
     brushedMetalBg = juce::Image (juce::Image::ARGB, width, height, true);
     juce::Graphics g (brushedMetalBg);
 
-    // 1. Soft vertical aluminum base gradient with natural studio overhead light
+    // Soft studio overhead satin aluminum gradient (clean edge-to-edge, NO dark side borders)
     juce::ColourGradient baseGrad (juce::Colour (0xFFF2F4F6), 0.0f, 0.0f,
-                                   juce::Colour (0xFFBEC3C9), 0.0f, (float) height,
+                                   juce::Colour (0xFFC0C5CB), 0.0f, (float) height,
                                    false);
-    baseGrad.addColour (0.14, juce::Colour (0xFFF5F7F9));
-    baseGrad.addColour (0.48, juce::Colour (0xFFE2E5E9));
-    baseGrad.addColour (0.78, juce::Colour (0xFFCFD4DA));
+    baseGrad.addColour (0.15, juce::Colour (0xFFF5F7F9));
+    baseGrad.addColour (0.50, juce::Colour (0xFFE2E5E9));
+    baseGrad.addColour (0.80, juce::Colour (0xFFCFD4DA));
     g.setGradientFill (baseGrad);
     g.fillAll();
 
-    // 2. Ultra-fine satin anodized brushed aluminum texture (multi-frequency bands + micro grain)
+    // Multi-frequency satin anodized horizontal brushing
     juce::Random rng (20261228);
     for (int y = 0; y < height; ++y)
     {
         const float micro = rng.nextFloat();
         const float band  = 0.5f + 0.5f * std::sin (static_cast<float> (y) * 0.21f + rng.nextFloat() * 0.35f);
 
-        // Soft satin horizontal sheen streaks
         if (band > 0.62f)
             g.setColour (juce::Colours::white.withAlpha ((band - 0.62f) * 0.055f));
         else if (band < 0.38f)
             g.setColour (juce::Colours::black.withAlpha ((0.38f - band) * 0.040f));
         g.drawHorizontalLine (y, 0.0f, (float) width);
 
-        // Crisp 1px brushed micro-grain
         if (micro > 0.5f)
             g.setColour (juce::Colours::white.withAlpha ((micro - 0.5f) * 0.072f));
         else
@@ -326,63 +311,58 @@ void AdidDeReverbAudioProcessorEditor::buildBrushedMetalTexture (int width, int 
         g.drawHorizontalLine (y, 0.0f, (float) width);
     }
 
-    // Soft studio overhead radial satin bloom (photorealistic metallic light falloff)
+    // Soft radial studio sheen
     juce::ColourGradient radialBloom (juce::Colours::white.withAlpha (0.26f),
-                                      width * 0.38f, height * 0.14f,
+                                      width * 0.42f, height * 0.12f,
                                       juce::Colours::transparentWhite,
-                                      width * 0.38f, height * 0.92f,
+                                      width * 0.42f, height * 0.90f,
                                       true);
     g.setGradientFill (radialBloom);
     g.fillAll();
 
-    // 3. Curved diagonal metallic sheen (just like the reference hardware photo)
-    juce::ColourGradient sheen (juce::Colours::white.withAlpha (0.28f), width * 0.22f, -20.0f,
+    // Diagonal highlight sweep
+    juce::ColourGradient sheen (juce::Colours::white.withAlpha (0.22f), width * 0.20f, -20.0f,
                                 juce::Colours::transparentWhite, width * 0.72f, height * 0.85f,
                                 false);
     g.setGradientFill (sheen);
     g.fillAll();
 
-    // Clean edge-to-edge satin brushed aluminum (no dark 3D side rails)
-    // Subtle soft perimeter shading only
-    juce::ColourGradient leftVig (juce::Colours::black.withAlpha (0.055f), 0.0f, 0.0f,
-                                  juce::Colours::transparentWhite, 68.0f, 0.0f, false);
+    // Subtle soft perimeter vignette only (no dark thick rails)
+    juce::ColourGradient leftVig (juce::Colours::black.withAlpha (0.045f), 0.0f, 0.0f,
+                                  juce::Colours::transparentWhite, 55.0f, 0.0f, false);
     g.setGradientFill (leftVig);
-    g.fillRect (0, 0, 70, height);
+    g.fillRect (0, 0, 56, height);
 
-    juce::ColourGradient rightVig (juce::Colours::transparentWhite, (float) (width - 68), 0.0f,
-                                   juce::Colours::black.withAlpha (0.055f), (float) width, 0.0f, false);
+    juce::ColourGradient rightVig (juce::Colours::transparentWhite, (float) (width - 55), 0.0f,
+                                   juce::Colours::black.withAlpha (0.045f), (float) width, 0.0f, false);
     g.setGradientFill (rightVig);
-    g.fillRect (width - 68, 0, 68, height);
+    g.fillRect (width - 56, 0, 56, height);
 
-    // Thin clean hairline outer edge highlight
-    g.setColour (juce::Colours::white.withAlpha (0.85f));
-    g.fillRect (0, 0, width, 2);
-    g.setColour (juce::Colours::black.withAlpha (0.10f));
-    g.fillRect (0, 2, width, 1);
+    // Thin hairline 3D raised/embossed bevel around frameless satin aluminum plate (NO dark side frames)
+    // Bright top & left highlight + subtle darker right & bottom lip creates clean "levantado" relief
+    g.setColour (juce::Colours::white.withAlpha (0.92f));
+    g.fillRect (0, 0, width, 3);
+    g.fillRect (0, 0, 3, height);
+    g.setColour (juce::Colours::white.withAlpha (0.35f));
+    g.fillRect (3, 3, width - 6, 2);
+    g.fillRect (3, 3, 2, height - 6);
 
-    // Bottom recessed step bar (edge-to-edge matching Shifter)
+    g.setColour (juce::Colours::black.withAlpha (0.18f));
+    g.fillRect (width - 3, 0, 3, height);
+    g.fillRect (0, height - 3, width, 3);
+    g.setColour (juce::Colours::black.withAlpha (0.08f));
+    g.fillRect (width - 5, 3, 2, height - 6);
+
     const int barY = height - 48;
     g.setColour (juce::Colours::black.withAlpha (0.20f));
     g.fillRect (0, barY - 1, width, 2);
-    g.setColour (juce::Colours::white.withAlpha (0.78f));
+    g.setColour (juce::Colours::white.withAlpha (0.80f));
     g.fillRect (0, barY + 1, width, 2);
 
     juce::ColourGradient bottomGrad (juce::Colour (0xFF1F2328).withAlpha (0.03f), 0.0f, (float) barY + 3.0f,
                                      juce::Colour (0xFF1F2328).withAlpha (0.10f), 0.0f, (float) height, false);
     g.setGradientFill (bottomGrad);
     g.fillRect (0, barY + 3, width, height - barY - 3);
-
-    // Subtle bottom hairline edge
-    g.setColour (juce::Colours::black.withAlpha (0.20f));
-    g.fillRect (0, height - 2, width, 2);
-}
-
-void AdidDeReverbAudioProcessorEditor::updateModeButtonVisuals()
-{
-    const bool instMode = (audioProcessor.apvts.getRawParameterValue ("mode")->load() >= 0.5f);
-    modeButton.setTooltip (instMode
-        ? "Modo INST: optimizado para acordeon e instrumentos"
-        : "Modo VOICE: optimizado para voces y dialogos");
 }
 
 void AdidDeReverbAudioProcessorEditor::showScaleMenu()
@@ -415,13 +395,183 @@ void AdidDeReverbAudioProcessorEditor::applyUiScale (float newScale)
 void AdidDeReverbAudioProcessorEditor::timerCallback()
 {
     const float targetGr = audioProcessor.getGainReductionDb();
-    displayedReductionDb += 0.22f * (targetGr - displayedReductionDb);
-    faceplate.repaint (0, kBaseHeight - 50, kBaseWidth, 50);
+    displayedReductionDb += 0.25f * (targetGr - displayedReductionDb);
+    audioProcessor.getSpectrumSnapshot (liveInputSpec, liveReductionSpec);
+
+    faceplate.repaint (spectrumBounds.expanded (6.0f).toNearestInt());
+    faceplate.repaint (0, kBaseHeight - 48, kBaseWidth, 48);
+}
+
+void AdidDeReverbAudioProcessorEditor::drawModeButton (juce::Graphics& g,
+                                                        juce::Rectangle<float> bounds,
+                                                        const juce::String& label,
+                                                        bool active)
+{
+    // Recessed 3D tactile hardware button matching Clarity Vx / Shifter aesthetic
+    const float r = 8.0f;
+    if (active)
+    {
+        juce::ColourGradient activeGrad (juce::Colour (0xFF282C33), bounds.getX(), bounds.getY(),
+                                         juce::Colour (0xFF0E1014), bounds.getX(), bounds.getBottom(), false);
+        g.setGradientFill (activeGrad);
+        g.fillRoundedRectangle (bounds, r);
+
+        // Glowing orange-red active border accent
+        g.setColour (juce::Colour (0xFFE64626).withAlpha (0.30f));
+        g.drawRoundedRectangle (bounds.expanded (1.2f), r + 1.0f, 3.0f);
+        g.setColour (juce::Colour (0xFFE04527));
+        g.drawRoundedRectangle (bounds, r, 1.4f);
+
+        // Tiny glowing LED dot
+        g.setColour (juce::Colour (0xFFFF6645));
+        g.fillEllipse (bounds.getCentreX() - 2.5f, bounds.getY() + 6.0f, 5.0f, 5.0f);
+
+        g.setColour (juce::Colour (0xFFF4F6F9));
+    }
+    else
+    {
+        juce::ColourGradient offGrad (juce::Colour (0xFFEAECEF), bounds.getX(), bounds.getY(),
+                                      juce::Colour (0xFFD1D6DC), bounds.getX(), bounds.getBottom(), false);
+        g.setGradientFill (offGrad);
+        g.fillRoundedRectangle (bounds, r);
+
+        g.setColour (juce::Colours::black.withAlpha (0.18f));
+        g.drawRoundedRectangle (bounds, r, 1.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.65f));
+        g.drawRoundedRectangle (bounds.reduced (1.0f), r - 1.0f, 0.8f);
+
+        g.setColour (juce::Colour (0xFF454A52));
+    }
+
+    g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)).withExtraKerningFactor (0.14f));
+    g.drawText (label,
+                bounds.withTrimmedTop (active ? 7.0f : 0.0f).toNearestInt(),
+                juce::Justification::centred, false);
+}
+
+void AdidDeReverbAudioProcessorEditor::drawSpectrumScreen (juce::Graphics& g,
+                                                            juce::Rectangle<float> bounds)
+{
+    const float r = 10.0f;
+
+    // 1. Machined chrome bezel recess around OLED glass
+    g.setColour (juce::Colours::white.withAlpha (0.72f));
+    g.drawRoundedRectangle (bounds.translated (0.0f, 1.5f), r + 1.0f, 1.5f);
+    g.setColour (juce::Colours::black.withAlpha (0.28f));
+    g.drawRoundedRectangle (bounds.expanded (1.5f), r + 1.5f, 2.0f);
+
+    // 2. Deep midnight-blue OLED glass background (matches steel blue IN + orange-red CUT curves)
+    juce::ColourGradient bg (juce::Colour (0xFF0E1622), bounds.getX(), bounds.getY(),
+                             juce::Colour (0xFF060A10), bounds.getX(), bounds.getBottom(), false);
+    g.setGradientFill (bg);
+    g.fillRoundedRectangle (bounds, r);
+
+    juce::Path clip;
+    clip.addRoundedRectangle (bounds, r);
+    g.saveState();
+    g.reduceClipRegion (clip);
+
+    // 3. Subtle horizontal grid lines
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    for (int i = 1; i <= 3; ++i)
+    {
+        const float gy = bounds.getY() + bounds.getHeight() * (static_cast<float> (i) / 4.0f);
+        g.drawHorizontalLine ((int) gy, bounds.getX() + 10.0f, bounds.getRight() - 10.0f);
+    }
+
+    // 4. Live spectrum input curve (cool silver-white fill) & reduction curve (orange-red from top)
+    const int n = AdidDeReverbAudioProcessor::specBands;
+    const float padX = 8.0f;
+    const float padY = 8.0f;
+    const float innerW = bounds.getWidth() - padX * 2.0f;
+    const float innerH = bounds.getHeight() - padY * 2.0f;
+    const float baseY  = bounds.getBottom() - padY;
+    const float topY   = bounds.getY() + padY;
+
+    juce::Path inPath;
+    juce::Path inFill;
+    juce::Path grPath;
+    juce::Path grFill;
+
+    inFill.startNewSubPath (bounds.getX() + padX, baseY);
+    grFill.startNewSubPath (bounds.getX() + padX, topY);
+
+    for (int b = 0; b < n; ++b)
+    {
+        const float x = bounds.getX() + padX + (static_cast<float> (b) / static_cast<float> (n - 1)) * innerW;
+        const float yIn = baseY - liveInputSpec[(size_t) b] * innerH * 0.90f;
+        const float yGr = topY  + liveReductionSpec[(size_t) b] * innerH * 0.80f;
+
+        if (b == 0)
+        {
+            inPath.startNewSubPath (x, yIn);
+            grPath.startNewSubPath (x, yGr);
+        }
+        else
+        {
+            inPath.lineTo (x, yIn);
+            grPath.lineTo (x, yGr);
+        }
+        inFill.lineTo (x, yIn);
+        grFill.lineTo (x, yGr);
+    }
+
+    inFill.lineTo (bounds.getRight() - padX, baseY);
+    inFill.closeSubPath();
+
+    grFill.lineTo (bounds.getRight() - padX, topY);
+    grFill.closeSubPath();
+
+    // Draw crisp luminous cyan-blue input spectrum (cohesive with OLED glass + orange-red CUT)
+    juce::ColourGradient inGrad (juce::Colour (0xFF42B8FF).withAlpha (0.36f), bounds.getX(), topY,
+                                 juce::Colour (0xFF1B5D9E).withAlpha (0.04f), bounds.getX(), baseY, false);
+    g.setGradientFill (inGrad);
+    g.fillPath (inFill);
+
+    g.setColour (juce::Colour (0xFF66CCFF).withAlpha (0.88f));
+    g.strokePath (inPath, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    // Draw fiery orange-red gain reduction work curve descending from top
+    juce::ColourGradient grGrad (juce::Colour (0xFFE64626).withAlpha (0.42f), bounds.getX(), topY,
+                                 juce::Colour (0xFFE64626).withAlpha (0.05f), bounds.getX(), baseY, false);
+    g.setGradientFill (grGrad);
+    g.fillPath (grFill);
+
+    g.setColour (juce::Colour (0xFFFF5F3B).withAlpha (0.95f));
+    g.strokePath (grPath, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    // Tiny OLED legend labels
+    g.setFont (juce::Font (juce::FontOptions (9.0f, juce::Font::plain)).withExtraKerningFactor (0.14f));
+    g.setColour (juce::Colour (0xFF66CCFF).withAlpha (0.85f));
+    g.drawText ("IN", (int) (bounds.getX() + 12), (int) (bounds.getBottom() - 18), 40, 12,
+                juce::Justification::centredLeft, false);
+
+    g.setColour (juce::Colour (0xFFFF6E4F).withAlpha (0.85f));
+    g.drawText ("CUT", (int) (bounds.getRight() - 52), (int) (bounds.getY() + 6), 40, 12,
+                juce::Justification::centredRight, false);
+
+    // Subtle frequency markers
+    g.setColour (juce::Colours::white.withAlpha (0.28f));
+    g.drawText ("100", (int) (bounds.getX() + 26),  (int) (bounds.getBottom() - 16), 34, 12, juce::Justification::centredLeft, false);
+    g.drawText ("1K",  (int) (bounds.getCentreX() - 16), (int) (bounds.getBottom() - 16), 32, 12, juce::Justification::centred, false);
+    g.drawText ("10K", (int) (bounds.getRight() - 48), (int) (bounds.getBottom() - 16), 36, 12, juce::Justification::centredRight, false);
+
+    // Curved glass glare across top edge
+    juce::ColourGradient glare (juce::Colours::white.withAlpha (0.07f), bounds.getX(), bounds.getY(),
+                                juce::Colours::transparentWhite, bounds.getX(), bounds.getY() + bounds.getHeight() * 0.45f, false);
+    g.setGradientFill (glare);
+    g.fillRect (bounds);
+
+    g.restoreState();
+
+    // Inner dark vignette outline
+    g.setColour (juce::Colours::black.withAlpha (0.55f));
+    g.drawRoundedRectangle (bounds.reduced (0.5f), r, 1.0f);
 }
 
 void AdidDeReverbAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xFF282C31));
+    g.fillAll (juce::Colour (0xFFD3D8DE));
 }
 
 void AdidDeReverbAudioProcessorEditor::paintFaceplate (juce::Graphics& g)
@@ -432,110 +582,54 @@ void AdidDeReverbAudioProcessorEditor::paintFaceplate (juce::Graphics& g)
     const int w = kBaseWidth;
     const int h = kBaseHeight;
 
-    // Top-center laser-etched Adid logo with 1px white deboss highlight
+    // Top-center laser-etched Adid logo
     if (logoImage.isValid())
     {
-        const juce::Rectangle<float> logoArea ((w - 78.0f) * 0.5f, 16.0f, 78.0f, 66.0f);
+        const juce::Rectangle<float> logoArea ((w - 76.0f) * 0.5f, 14.0f, 76.0f, 64.0f);
         g.setOpacity (0.90f);
         g.drawImage (logoImage, logoArea, juce::RectanglePlacement::centred);
         g.setOpacity (1.0f);
     }
 
-    // Main title with subtle etched highlight: DEREVERB
-    g.setFont (juce::Font (juce::FontOptions (26.0f, juce::Font::plain)).withExtraKerningFactor (0.38f));
+    // Etched main title: DEREVERB
+    g.setFont (juce::Font (juce::FontOptions (25.0f, juce::Font::plain)).withExtraKerningFactor (0.38f));
     g.setColour (juce::Colours::white.withAlpha (0.65f));
-    g.drawText ("DEREVERB", 0, 84, w, 34, juce::Justification::centred, false);
+    g.drawText ("DEREVERB", 0, 81, w, 32, juce::Justification::centred, false);
     g.setColour (juce::Colour (0xFF2B2F35));
-    g.drawText ("DEREVERB", 0, 83, w, 34, juce::Justification::centred, false);
+    g.drawText ("DEREVERB", 0, 80, w, 32, juce::Justification::centred, false);
 
-    const bool instMode = (audioProcessor.apvts.getRawParameterValue ("mode")->load() >= 0.5f);
+    // Recessed center OLED Spectrum Analyzer Screen
+    drawSpectrumScreen (g, spectrumBounds);
 
-    // 3D Center Raised Chrome Hardware Puck (matches LINK button in reference)
-    {
-        const auto btnBounds = modeButton.getBounds().toFloat();
-        const auto centre = btnBounds.getCentre();
-        const float r = btnBounds.getWidth() * 0.5f;
+    // 3 Clarity-style Mode Buttons (VOICE | INST | DEEP) beneath spectrum screen
+    const int activeMode = juce::jlimit (0, 2, static_cast<int> (audioProcessor.apvts.getRawParameterValue ("mode")->load()));
+    drawModeButton (g, voiceModeBtn.getBounds().toFloat(), "VOICE", activeMode == 0);
+    drawModeButton (g, instModeBtn.getBounds().toFloat(),  "INST",  activeMode == 1);
+    drawModeButton (g, deepModeBtn.getBounds().toFloat(),  "DEEP",  activeMode == 2);
 
-        // Multi-layer cast shadows
-        juce::Path sp;
-        sp.addEllipse (centre.x - r, centre.y - r, r * 2.0f, r * 2.0f);
-        juce::DropShadow shadowWide (juce::Colours::black.withAlpha (0.30f), 20, { 0, 12 });
-        shadowWide.drawForPath (g, sp);
-        juce::DropShadow shadowTight (juce::Colours::black.withAlpha (0.44f), 8, { 0, 5 });
-        shadowTight.drawForPath (g, sp);
-
-        // 3D cylindrical skirt
-        const float skirtOff = 4.0f;
-        juce::ColourGradient sg (juce::Colour (0xFF565B62), centre.x - r, centre.y + skirtOff,
-                                 juce::Colour (0xFF2B2E33), centre.x + r, centre.y + r + skirtOff, false);
-        sg.addColour (0.35, juce::Colour (0xFFAFB5BC));
-        g.setGradientFill (sg);
-        g.fillEllipse (centre.x - r, centre.y - r + skirtOff, r * 2.0f, r * 2.0f);
-
-        // Machined chrome top collar
-        juce::ColourGradient cg (juce::Colour (0xFFFFFFFF), centre.x - r * 0.4f, centre.y - r,
-                                 juce::Colour (0xFF636870), centre.x + r * 0.4f, centre.y + r, false);
-        cg.addColour (0.25, juce::Colour (0xFFE2E6EB));
-        cg.addColour (0.65, juce::Colour (0xFF9EA4AC));
-        g.setGradientFill (cg);
-        g.fillEllipse (centre.x - r, centre.y - r, r * 2.0f, r * 2.0f);
-
-        // Dark beveled groove
-        const float innerR = r - 5.2f;
-        g.setColour (juce::Colour (0xFF3E434A));
-        g.fillEllipse (centre.x - innerR - 1.5f, centre.y - innerR - 1.5f,
-                       (innerR + 1.5f) * 2.0f, (innerR + 1.5f) * 2.0f);
-
-        // Glossy curved obsidian cap
-        juce::ColourGradient dg (juce::Colour (0xFF2A2E35), centre.x, centre.y - innerR,
-                                 juce::Colour (0xFF07080A), centre.x, centre.y + innerR, false);
-        g.setGradientFill (dg);
-        g.fillEllipse (centre.x - innerR, centre.y - innerR, innerR * 2.0f, innerR * 2.0f);
-
-        // Specular glass arc
-        g.setColour (juce::Colours::white.withAlpha (0.11f));
-        g.fillEllipse (centre.x - innerR * 0.80f, centre.y - innerR * 0.90f,
-                       innerR * 1.60f, innerR * 0.92f);
-
-        // Active glowing orange ring for INST (Accordion) mode
-        if (instMode)
-        {
-            g.setColour (juce::Colour (0xFFE64626).withAlpha (0.32f));
-            g.drawEllipse (centre.x - innerR + 3.0f, centre.y - innerR + 3.0f,
-                           (innerR - 3.0f) * 2.0f, (innerR - 3.0f) * 2.0f, 4.5f);
-            g.setColour (juce::Colour (0xFFE04527));
-            g.drawEllipse (centre.x - innerR + 3.0f, centre.y - innerR + 3.0f,
-                           (innerR - 3.0f) * 2.0f, (innerR - 3.0f) * 2.0f, 1.8f);
-        }
-
-        // Crisp text inside center puck
-        g.setColour (juce::Colour (0xFFF4F6F9));
-        g.setFont (juce::Font (juce::FontOptions (11.5f, juce::Font::bold)).withExtraKerningFactor (0.12f));
-        g.drawText (instMode ? "INST" : "VOICE",
-                    btnBounds.toNearestInt(),
-                    juce::Justification::centred, false);
-    }
-
-    // Etched labels beneath knobs & center button
+    // Etched labels beneath knobs
     const auto leftC  = dereverbSlider.getBounds().getCentreX();
-    const auto midC   = modeButton.getBounds().getCentreX();
     const auto rightC = focusSlider.getBounds().getCentreX();
 
     g.setFont (juce::Font (juce::FontOptions (12.5f, juce::Font::plain)).withExtraKerningFactor (0.28f));
 
     g.setColour (juce::Colours::white.withAlpha (0.60f));
-    g.drawText ("DEREVERB", leftC - 80, 347, 160, 22, juce::Justification::centred, false);
-    g.drawText (instMode ? "ACORDEON / INST" : "VOZ / DIALOGO",
-                midC - 90, 297, 180, 22, juce::Justification::centred, false);
-    g.drawText ("FOCUS", rightC - 80, 347, 160, 22, juce::Justification::centred, false);
+    g.drawText ("DEREVERB", leftC - 80, 355, 160, 22, juce::Justification::centred, false);
+    g.drawText ("FOCUS",    rightC - 80, 355, 160, 22, juce::Justification::centred, false);
 
     g.setColour (juce::Colour (0xFF3A3F46));
-    g.drawText ("DEREVERB", leftC - 80, 346, 160, 22, juce::Justification::centred, false);
-    g.drawText (instMode ? "ACORDEON / INST" : "VOZ / DIALOGO",
-                midC - 90, 296, 180, 22, juce::Justification::centred, false);
-    g.drawText ("FOCUS", rightC - 80, 346, 160, 22, juce::Justification::centred, false);
+    g.drawText ("DEREVERB", leftC - 80, 354, 160, 22, juce::Justification::centred, false);
+    g.drawText ("FOCUS",    rightC - 80, 354, 160, 22, juce::Justification::centred, false);
 
-    // Subtle top-right recessed scale menu pill (e.g., 100% ▾, max 200%)
+    // Small mode subtitle centered below buttons
+    const juce::String modeHint = (activeMode == 0) ? "VOZ / DIALOGO"
+                                : (activeMode == 1) ? "ACORDEON / INSTRUMENTOS"
+                                                    : "SALA MUY VIVA / PROFUNDO";
+    g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::plain)).withExtraKerningFactor (0.20f));
+    g.setColour (juce::Colour (0xFF4D535C));
+    g.drawText (modeHint, (w - 280) / 2, 434, 280, 20, juce::Justification::centred, false);
+
+    // Top-right UI scale menu pill (75% - 200%)
     {
         const auto sb = scaleButton.getBounds().toFloat();
         g.setColour (juce::Colours::black.withAlpha (0.06f));
@@ -550,7 +644,6 @@ void AdidDeReverbAudioProcessorEditor::paintFaceplate (juce::Graphics& g)
         g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)).withExtraKerningFactor (0.06f));
         g.drawText (pctText, sb.withTrimmedRight (14.0f).toNearestInt(), juce::Justification::centred, false);
 
-        // Crisp mini downward chevron
         juce::Path chev;
         const float cx = sb.getRight() - 11.0f;
         const float cy = sb.getCentreY() - 1.5f;
@@ -572,7 +665,7 @@ void AdidDeReverbAudioProcessorEditor::paintFaceplate (juce::Graphics& g)
                                    + " SMP  " + juce::String::fromUTF8 ("\xC2\xB7") + "  "
                                    + juce::String (latencyMs, 1) + " MS";
     g.setColour (juce::Colour (0xFF2B2F35));
-    g.drawText (latencyText, 36, textY, 340, 24, juce::Justification::centredLeft, false);
+    g.drawText (latencyText, 30, textY, 340, 24, juce::Justification::centredLeft, false);
 
     const juce::String grText = "GR  " + juce::String (displayedReductionDb, 1) + " DB";
     g.setColour (displayedReductionDb < -0.5f ? juce::Colour (0xFFD13D22) : juce::Colour (0xFF565C64));
@@ -580,20 +673,34 @@ void AdidDeReverbAudioProcessorEditor::paintFaceplate (juce::Graphics& g)
 
     g.setColour (juce::Colour (0xFF2B2F35));
     const juce::String srText = juce::String (sr * 0.001, 1) + " KHZ";
-    g.drawText (srText, w - 186, textY, 150, 24, juce::Justification::centredRight, false);
+    g.drawText (srText, w - 180, textY, 150, 24, juce::Justification::centredRight, false);
 }
 
 void AdidDeReverbAudioProcessorEditor::resized()
 {
     const int w = kBaseWidth;
-    const int knobSize = 208;
-    const int knobY = 130;
+    const int knobSize = 204;
+    const int knobY = 140;
 
-    dereverbSlider.setBounds (w / 2 - 285 - knobSize / 2, knobY, knobSize, knobSize);
-    focusSlider.setBounds    (w / 2 + 285 - knobSize / 2, knobY, knobSize, knobSize);
+    dereverbSlider.setBounds (38, knobY, knobSize, knobSize);
+    focusSlider.setBounds    (w - 38 - knobSize, knobY, knobSize, knobSize);
 
-    const int btnSize = 86;
-    modeButton.setBounds ((w - btnSize) / 2, knobY + (knobSize - btnSize) / 2 - 2, btnSize, btnSize);
+    // Centered OLED digital spectrum screen sitting cleanly between the two 3D knobs
+    const float specW = 312.0f;
+    const float specH = 148.0f;
+    spectrumBounds = juce::Rectangle<float> ((w - specW) * 0.5f, 168.0f, specW, specH);
 
-    scaleButton.setBounds (w - 94, 20, 62, 24);
+    // 3 tactile preset/mode buttons centered beneath spectrum screen (VOICE | INST | DEEP)
+    const int btnW = 88;
+    const int btnH = 42;
+    const int gap  = 12;
+    const int totalW = btnW * 3 + gap * 2;
+    const int startX = (w - totalW) / 2;
+    const int btnY   = 382;
+
+    voiceModeBtn.setBounds (startX, btnY, btnW, btnH);
+    instModeBtn.setBounds  (startX + btnW + gap, btnY, btnW, btnH);
+    deepModeBtn.setBounds  (startX + (btnW + gap) * 2, btnY, btnW, btnH);
+
+    scaleButton.setBounds (w - 88, 18, 62, 24);
 }
