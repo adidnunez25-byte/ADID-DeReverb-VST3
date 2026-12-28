@@ -229,7 +229,7 @@ AdidDeReverbAudioProcessorEditor::AdidDeReverbAudioProcessorEditor (AdidDeReverb
         s.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f,
                                juce::MathConstants<float>::pi * 2.75f,
                                true);
-        addAndMakeVisible (s);
+        faceplate.addAndMakeVisible (s);
     };
 
     setupKnob (dereverbSlider);
@@ -259,13 +259,26 @@ AdidDeReverbAudioProcessorEditor::AdidDeReverbAudioProcessorEditor (AdidDeReverb
             param->endChangeGesture();
         }
         updateModeButtonVisuals();
-        repaint();
+        faceplate.repaint();
     };
-    addAndMakeVisible (modeButton);
+    faceplate.addAndMakeVisible (modeButton);
 
-    setSize (860, 440);
-    buildBrushedMetalTexture (getWidth(), getHeight());
+    // Sleek top-right UI scale dropdown button (max 200%)
+    scaleButton.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
+    scaleButton.setColour (juce::TextButton::buttonOnColourId, juce::Colours::transparentBlack);
+    scaleButton.setColour (juce::TextButton::textColourOffId, juce::Colours::transparentBlack);
+    scaleButton.setColour (juce::TextButton::textColourOnId, juce::Colours::transparentBlack);
+    scaleButton.setAlpha (0.0f);
+    scaleButton.setTooltip ("Tamano de la interfaz (hasta 200%)");
+    scaleButton.onClick = [this] { showScaleMenu(); };
+    faceplate.addAndMakeVisible (scaleButton);
+
+    faceplate.setSize (kBaseWidth, kBaseHeight);
+    addAndMakeVisible (faceplate);
+
+    buildBrushedMetalTexture (kBaseWidth, kBaseHeight);
     updateModeButtonVisuals();
+    applyUiScale (audioProcessor.getUiScale());
     startTimerHz (24);
 }
 
@@ -395,20 +408,52 @@ void AdidDeReverbAudioProcessorEditor::updateModeButtonVisuals()
         : "Modo VOICE: optimizado para voces y dialogos");
 }
 
+void AdidDeReverbAudioProcessorEditor::showScaleMenu()
+{
+    juce::PopupMenu menu;
+    const std::array<int, 6> presets { 75, 100, 125, 150, 175, 200 };
+    const int currentPct = juce::roundToInt (currentScale * 100.0f);
+
+    for (int pct : presets)
+        menu.addItem (pct, juce::String (pct) + "%", true, pct == currentPct);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&scaleButton),
+                        [safeThis = juce::Component::SafePointer<AdidDeReverbAudioProcessorEditor> (this)] (int result)
+                        {
+                            if (safeThis != nullptr && result >= 75 && result <= 200)
+                                safeThis->applyUiScale (static_cast<float> (result) / 100.0f);
+                        });
+}
+
+void AdidDeReverbAudioProcessorEditor::applyUiScale (float newScale)
+{
+    currentScale = juce::jlimit (0.75f, 2.0f, newScale);
+    audioProcessor.setUiScale (currentScale);
+    faceplate.setTransform (juce::AffineTransform::scale (currentScale));
+    setSize (juce::roundToInt (kBaseWidth * currentScale),
+             juce::roundToInt (kBaseHeight * currentScale));
+    faceplate.repaint();
+}
+
 void AdidDeReverbAudioProcessorEditor::timerCallback()
 {
     const float targetGr = audioProcessor.getGainReductionDb();
     displayedReductionDb += 0.22f * (targetGr - displayedReductionDb);
-    repaint (0, getHeight() - 50, getWidth(), 50);
+    faceplate.repaint (0, kBaseHeight - 50, kBaseWidth, 50);
 }
 
 void AdidDeReverbAudioProcessorEditor::paint (juce::Graphics& g)
 {
+    g.fillAll (juce::Colour (0xFF282C31));
+}
+
+void AdidDeReverbAudioProcessorEditor::paintFaceplate (juce::Graphics& g)
+{
     if (brushedMetalBg.isValid())
         g.drawImageAt (brushedMetalBg, 0, 0);
 
-    const int w = getWidth();
-    const int h = getHeight();
+    const int w = kBaseWidth;
+    const int h = kBaseHeight;
 
     // Top-center laser-etched Adid logo with 1px white deboss highlight
     if (logoImage.isValid())
@@ -513,6 +558,31 @@ void AdidDeReverbAudioProcessorEditor::paint (juce::Graphics& g)
                 midC - 90, 296, 180, 22, juce::Justification::centred, false);
     g.drawText ("FOCUS", rightC - 80, 346, 160, 22, juce::Justification::centred, false);
 
+    // Subtle top-right recessed scale menu pill (e.g., 100% ▾, max 200%)
+    {
+        const auto sb = scaleButton.getBounds().toFloat();
+        g.setColour (juce::Colours::black.withAlpha (0.06f));
+        g.fillRoundedRectangle (sb, 5.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.18f));
+        g.drawRoundedRectangle (sb, 5.0f, 1.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.55f));
+        g.drawRoundedRectangle (sb.translated (0.0f, 1.0f), 5.0f, 0.8f);
+
+        const juce::String pctText = juce::String (juce::roundToInt (currentScale * 100.0f)) + "%";
+        g.setColour (juce::Colour (0xFF2E3238));
+        g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)).withExtraKerningFactor (0.06f));
+        g.drawText (pctText, sb.withTrimmedRight (14.0f).toNearestInt(), juce::Justification::centred, false);
+
+        // Crisp mini downward chevron
+        juce::Path chev;
+        const float cx = sb.getRight() - 11.0f;
+        const float cy = sb.getCentreY() - 1.5f;
+        chev.startNewSubPath (cx - 3.5f, cy);
+        chev.lineTo (cx, cy + 3.5f);
+        chev.lineTo (cx + 3.5f, cy);
+        g.strokePath (chev, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
     // Bottom technical status bar
     const double sr = audioProcessor.getCurrentSampleRateHz();
     const int latencySmp = AdidDeReverbAudioProcessor::fftSize;
@@ -538,7 +608,7 @@ void AdidDeReverbAudioProcessorEditor::paint (juce::Graphics& g)
 
 void AdidDeReverbAudioProcessorEditor::resized()
 {
-    const int w = getWidth();
+    const int w = kBaseWidth;
     const int knobSize = 208;
     const int knobY = 130;
 
@@ -547,4 +617,6 @@ void AdidDeReverbAudioProcessorEditor::resized()
 
     const int btnSize = 86;
     modeButton.setBounds ((w - btnSize) / 2, knobY + (knobSize - btnSize) / 2 - 2, btnSize, btnSize);
+
+    scaleButton.setBounds (w - 94, 20, 62, 24);
 }
