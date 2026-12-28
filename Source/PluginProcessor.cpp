@@ -70,6 +70,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout AdidDeReverbAudioProcessor::
         juce::StringArray { "VOICE", "INST", "DEEP" },
         0));
 
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "presence", 1 },
+        "Presence",
+        juce::NormalisableRange<float> (0.0f, 100.0f, 0.5f),
+        50.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("%")));
+
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "analysis", 1 },
+        "Analysis",
+        juce::StringArray { "SINGLE", "STEREO" },
+        0));
+
     return { params.begin(), params.end() };
 }
 
@@ -104,10 +117,13 @@ void AdidDeReverbAudioProcessor::resetDspState()
         std::fill (fftWorkBuffer[(size_t) ch].begin(), fftWorkBuffer[(size_t) ch].end(), 0.0f);
     }
 
-    smoothPower.fill (0.0f);
-    reverbEst.fill (0.0f);
-    prevGain.fill (1.0f);
-    frameGain.fill (1.0f);
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        smoothPower[(size_t) ch].fill (0.0f);
+        reverbEst[(size_t) ch].fill (0.0f);
+        prevGain[(size_t) ch].fill (1.0f);
+        frameGain[(size_t) ch].fill (1.0f);
+    }
     tempGain.fill (1.0f);
 
     for (int b = 0; b < specBands; ++b)
@@ -144,15 +160,22 @@ bool AdidDeReverbAudioProcessor::isBusesLayoutSupported (const BusesLayout& layo
 
 void AdidDeReverbAudioProcessor::processSpectralFrame()
 {
-    const float amountPct = apvts.getRawParameterValue ("dereverb")->load();
-    const float focusPct  = apvts.getRawParameterValue ("focus")->load();
-    const int modeIndex   = juce::jlimit (0, 2, static_cast<int> (apvts.getRawParameterValue ("mode")->load()));
+    const float amountPct   = apvts.getRawParameterValue ("dereverb")->load();
+    const float focusPct    = apvts.getRawParameterValue ("focus")->load();
+    const float presencePct = apvts.getRawParameterValue ("presence")->load();
+    const int modeIndex     = juce::jlimit (0, 2, static_cast<int> (apvts.getRawParameterValue ("mode")->load()));
+    const int analysisMode  = juce::jlimit (0, 1, static_cast<int> (apvts.getRawParameterValue ("analysis")->load()));
     // 0 = VOICE (balanced natural vocals), 1 = INST (accordion / instruments), 2 = DEEP (heavy room)
-    const bool instMode = (modeIndex == 1);
-    const bool deepMode = (modeIndex == 2);
+    const bool instMode   = (modeIndex == 1);
+    const bool deepMode   = (modeIndex == 2);
+    const bool stereoInd  = (analysisMode == 1 && activeChannels == 2);
 
-    const float amount = juce::jlimit (0.0f, 1.0f, amountPct * 0.01f);
-    const float focus  = juce::jlimit (0.0f, 1.0f, focusPct * 0.01f);
+    const float amount   = juce::jlimit (0.0f, 1.0f, amountPct * 0.01f);
+    const float focus    = juce::jlimit (0.0f, 1.0f, focusPct * 0.01f);
+    // Presence: 50% = neutral (0 dB), 0% = -2.5 dB softer, 100% = +4.2 dB crisp forward air
+    const float presNorm = (juce::jlimit (0.0f, 100.0f, presencePct) - 50.0f) / 50.0f;
+    const float presDb   = (presNorm >= 0.0f) ? (presNorm * 4.2f) : (presNorm * 2.5f);
+    const float presPeak = std::pow (10.0f, presDb / 20.0f);
 
     const double sr = currentSampleRate.load();
     const float hopSec = static_cast<float> (hopSize) / static_cast<float> (sr);
@@ -211,101 +234,119 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
     float weightedGainSum = 0.0f;
     float weightSum       = 0.0f;
 
-    for (int k = 0; k < numBins; ++k)
+    const int numAnalysisPasses = stereoInd ? 2 : 1;
+
+    for (int pass = 0; pass < numAnalysisPasses; ++pass)
     {
-        float pwr = 0.0f;
-        for (int ch = 0; ch < activeChannels; ++ch)
+        auto& sPwr  = smoothPower[(size_t) pass];
+        auto& rEst  = reverbEst[(size_t) pass];
+        auto& pGain = prevGain[(size_t) pass];
+        auto& fGain = frameGain[(size_t) pass];
+
+        for (int k = 0; k < numBins; ++k)
         {
-            const auto& work = fftWorkBuffer[(size_t) ch];
-            const float re = work[(size_t) (2 * k)];
-            const float im = work[(size_t) (2 * k + 1)];
-            pwr = std::max (pwr, re * re + im * im);
+            float pwr = 0.0f;
+            if (stereoInd)
+            {
+                const auto& work = fftWorkBuffer[(size_t) pass];
+                const float re = work[(size_t) (2 * k)];
+                const float im = work[(size_t) (2 * k + 1)];
+                pwr = re * re + im * im;
+            }
+            else
+            {
+                // SINGLE: mono-summed / linked sidechain analysis
+                for (int ch = 0; ch < activeChannels; ++ch)
+                {
+                    const auto& work = fftWorkBuffer[(size_t) ch];
+                    const float re = work[(size_t) (2 * k)];
+                    const float im = work[(size_t) (2 * k + 1)];
+                    pwr = std::max (pwr, re * re + im * im);
+                }
+            }
+
+            sPwr[(size_t) k] = 0.60f * sPwr[(size_t) k] + 0.40f * pwr;
+
+            const float currentR = rEst[(size_t) k];
+            const float sp       = sPwr[(size_t) k];
+
+            if (sp > currentR)
+                rEst[(size_t) k] = currentR + onsetTrack * (sp - currentR);
+            else
+                rEst[(size_t) k] = currentR * decayCoeff + sp * (1.0f - decayCoeff);
+
+            const float freqHz = (static_cast<float> (k) / static_cast<float> (numBins - 1)) * nyquist;
+            float bandWeight = 1.0f;
+            if (freqHz < 150.0f)
+                bandWeight = instMode ? 0.25f : (deepMode ? 0.60f : 0.38f);
+            else if (freqHz < 300.0f)
+                bandWeight = instMode ? 0.62f : (deepMode ? 0.90f : 0.76f);
+            else if (freqHz > 6500.0f)
+                bandWeight = instMode ? 0.45f : (deepMode ? 0.85f : 0.60f);
+
+            const float estLate = rEst[(size_t) k] * overSub * bandWeight;
+            const float ratio   = juce::jlimit (0.0f, 1.0f, estLate / (pwr + kEpsilon));
+
+            const float drr = pwr / (rEst[(size_t) k] + kEpsilon);
+            const float directProtect = instMode
+                ? juce::jlimit (0.0f, 1.0f, (drr - 1.05f) / 1.40f)
+                : (deepMode
+                    ? juce::jlimit (0.0f, 1.0f, (drr - 1.35f) / 1.85f)
+                    : juce::jlimit (0.0f, 1.0f, (drr - 1.15f) / 1.55f));
+
+            float targetG = std::pow (juce::jlimit (0.0f, 1.0f, 1.0f - ratio), curveExp);
+            targetG = targetG + directProtect * (1.0f - targetG) * (deepMode ? 0.72f : 0.88f);
+
+            if (! instMode && freqHz >= 1200.0f && freqHz <= 4200.0f)
+                targetG = juce::jmax (targetG, juce::jmap (smoothAmt, 1.0f, deepMode ? 0.34f : 0.48f));
+
+            targetG = juce::jlimit (minGain, 1.0f, targetG);
+            if (amount <= 0.001f)
+                targetG = 1.0f;
+
+            tempGain[(size_t) k] = targetG;
         }
 
-        smoothPower[(size_t) k] = 0.60f * smoothPower[(size_t) k] + 0.40f * pwr;
+        // 5-bin frequency smoothing + temporal smoothing
+        for (int k = 0; k < numBins; ++k)
+        {
+            float gSmoothed = tempGain[(size_t) k];
+            if (k >= 2 && k < numBins - 2)
+            {
+                gSmoothed = 0.10f * tempGain[(size_t) (k - 2)]
+                          + 0.20f * tempGain[(size_t) (k - 1)]
+                          + 0.40f * tempGain[(size_t) k]
+                          + 0.20f * tempGain[(size_t) (k + 1)]
+                          + 0.10f * tempGain[(size_t) (k + 2)];
+            }
+            else if (k >= 1 && k < numBins - 1)
+            {
+                gSmoothed = 0.25f * tempGain[(size_t) (k - 1)]
+                          + 0.50f * tempGain[(size_t) k]
+                          + 0.25f * tempGain[(size_t) (k + 1)];
+            }
 
-        const float currentR = reverbEst[(size_t) k];
-        const float sp       = smoothPower[(size_t) k];
+            const float pg = pGain[(size_t) k];
+            const float coeff = (gSmoothed > pg) ? attackG : releaseG;
+            const float finalG = pg + coeff * (gSmoothed - pg);
+            pGain[(size_t) k] = finalG;
+            fGain[(size_t) k] = finalG;
 
-        if (sp > currentR)
-            reverbEst[(size_t) k] = currentR + onsetTrack * (sp - currentR);
-        else
-            reverbEst[(size_t) k] = currentR * decayCoeff + sp * (1.0f - decayCoeff);
-
-        const float freqHz = (static_cast<float> (k) / static_cast<float> (numBins - 1)) * nyquist;
-        float bandWeight = 1.0f;
-        if (freqHz < 150.0f)
-            bandWeight = instMode ? 0.25f : (deepMode ? 0.60f : 0.38f);
-        else if (freqHz < 300.0f)
-            bandWeight = instMode ? 0.62f : (deepMode ? 0.90f : 0.76f);
-        else if (freqHz > 6500.0f)
-            bandWeight = instMode ? 0.45f : (deepMode ? 0.85f : 0.60f);
-
-        const float estLate = reverbEst[(size_t) k] * overSub * bandWeight;
-        const float ratio   = juce::jlimit (0.0f, 1.0f, estLate / (pwr + kEpsilon));
-
-        // Direct-to-Reverb protection (DRR):
-        // When instantaneous energy is clearly ABOVE the decaying room floor,
-        // it is direct voice / accordion foreground -> preserve it near 1.0!
-        // Only suppress strongly when energy drops into the trailing room tail.
-        const float drr = pwr / (reverbEst[(size_t) k] + kEpsilon);
-        const float directProtect = instMode
-            ? juce::jlimit (0.0f, 1.0f, (drr - 1.05f) / 1.40f)
-            : (deepMode
-                ? juce::jlimit (0.0f, 1.0f, (drr - 1.35f) / 1.85f)
-                : juce::jlimit (0.0f, 1.0f, (drr - 1.15f) / 1.55f));
-
-        float targetG = std::pow (juce::jlimit (0.0f, 1.0f, 1.0f - ratio), curveExp);
-
-        // Keep foreground vocals/reeds full and upfront
-        targetG = targetG + directProtect * (1.0f - targetG) * (deepMode ? 0.72f : 0.88f);
-
-        // Subtle presence protection in 1.2 kHz - 4.2 kHz so voice never sounds buried
-        if (! instMode && freqHz >= 1200.0f && freqHz <= 4200.0f)
-            targetG = juce::jmax (targetG, juce::jmap (smoothAmt, 1.0f, deepMode ? 0.34f : 0.48f));
-
-        targetG = juce::jlimit (minGain, 1.0f, targetG);
-        if (amount <= 0.001f)
-            targetG = 1.0f;
-
-        tempGain[(size_t) k] = targetG;
+            const float w = sPwr[(size_t) k] + 1.0e-7f;
+            weightedGainSum += finalG * w;
+            weightSum       += w;
+        }
     }
 
-    // 3. 5-bin frequency smoothing + temporal smoothing
-    for (int k = 0; k < numBins; ++k)
-    {
-        float gSmoothed = tempGain[(size_t) k];
-        if (k >= 2 && k < numBins - 2)
-        {
-            gSmoothed = 0.10f * tempGain[(size_t) (k - 2)]
-                      + 0.20f * tempGain[(size_t) (k - 1)]
-                      + 0.40f * tempGain[(size_t) k]
-                      + 0.20f * tempGain[(size_t) (k + 1)]
-                      + 0.10f * tempGain[(size_t) (k + 2)];
-        }
-        else if (k >= 1 && k < numBins - 1)
-        {
-            gSmoothed = 0.25f * tempGain[(size_t) (k - 1)]
-                      + 0.50f * tempGain[(size_t) k]
-                      + 0.25f * tempGain[(size_t) (k + 1)];
-        }
-
-        const float pg = prevGain[(size_t) k];
-        const float coeff = (gSmoothed > pg) ? attackG : releaseG;
-        const float finalG = pg + coeff * (gSmoothed - pg);
-        prevGain[(size_t) k]  = finalG;
-        frameGain[(size_t) k] = finalG;
-
-        const float w = smoothPower[(size_t) k] + 1.0e-7f;
-        weightedGainSum += finalG * w;
-        weightSum       += w;
-    }
+    // Mirror pass 0 to channel 1 when using SINGLE linked analysis
+    if (! stereoInd)
+        frameGain[1] = frameGain[0];
 
     const float avgGain = (weightSum > 0.0f) ? (weightedGainSum / weightSum) : 1.0f;
     const float grDb = juce::jlimit (-24.0f, 0.0f, 20.0f * std::log10 (std::max (avgGain, 1.0e-3f)));
     currentReductionDb.store (grDb);
 
-    // Update lock-free logarithmic 64-band live OLED spectrum & gain reduction snapshot
+    // Update lock-free logarithmic 64-band live OLED spectrum snapshot
     constexpr float minFreq = 60.0f;
     const float maxFreq = std::min (16000.0f, nyquist);
     const float logRatio = std::log (maxFreq / minFreq);
@@ -325,8 +366,12 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
         int count  = 0;
         for (int k = k0; k <= k1; ++k)
         {
-            pSum += smoothPower[(size_t) k];
-            gMin = std::min (gMin, frameGain[(size_t) k]);
+            const float p = stereoInd ? std::max (smoothPower[0][(size_t) k], smoothPower[1][(size_t) k])
+                                      : smoothPower[0][(size_t) k];
+            const float g = stereoInd ? std::min (frameGain[0][(size_t) k], frameGain[1][(size_t) k])
+                                      : frameGain[0][(size_t) k];
+            pSum += p;
+            gMin = std::min (gMin, g);
             ++count;
         }
         const float pAvg = (count > 0) ? (pSum / static_cast<float> (count)) : 0.0f;
@@ -343,7 +388,7 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
                                             std::memory_order_relaxed);
     }
 
-    // 4. Apply gain mask + gentle presence makeup compensation so voice steps forward
+    // 4. Apply gain mask + gentle presence high-shelf/bell + makeup compensation
     const float makeupDb = deepMode
         ? (amount * 2.2f)
         : (instMode ? (amount * 1.1f) : (amount * 1.8f));
@@ -353,9 +398,20 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
     for (int ch = 0; ch < activeChannels; ++ch)
     {
         auto& work = fftWorkBuffer[(size_t) ch];
+        const auto& fGain = frameGain[(size_t) ch];
         for (int k = 0; k < numBins; ++k)
         {
-            const float g = frameGain[(size_t) k];
+            const float freqHz = (static_cast<float> (k) / static_cast<float> (numBins - 1)) * nyquist;
+            // Smooth musical presence curve centered around 2.8 kHz - 9 kHz
+            float presMult = 1.0f;
+            if (freqHz > 1400.0f && std::abs (presDb) > 0.01f)
+            {
+                const float ramp = juce::jlimit (0.0f, 1.0f, (freqHz - 1400.0f) / 2800.0f);
+                const float smoothRamp = ramp * ramp * (3.0f - 2.0f * ramp);
+                presMult = 1.0f + (presPeak - 1.0f) * smoothRamp;
+            }
+
+            const float g = fGain[(size_t) k] * presMult;
             work[(size_t) (2 * k)]     *= g;
             work[(size_t) (2 * k + 1)] *= g;
         }
