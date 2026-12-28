@@ -26,7 +26,7 @@ public:
     void resized() override;
 
     static constexpr int kBaseWidth  = 860;
-    static constexpr int kBaseHeight = 520;
+    static constexpr int kBaseHeight = 568;
 
 private:
     class ScaledFaceplate : public juce::Component
@@ -44,8 +44,11 @@ private:
                          const juce::String& label, bool active);
     void timerCallback() override;
     void setMode (int modeIdx);
+    void setAnalysisMode (int idx);
     void buildBrushedMetalTexture (int width, int height);
     void showScaleMenu();
+    void showPresetMenu();
+    void applyPreset (int presetId);
     void applyUiScale (float newScale);
 
     AdidDeReverbAudioProcessor& audioProcessor;
@@ -55,15 +58,22 @@ private:
 
     juce::Slider dereverbSlider;
     juce::Slider focusSlider;
+    juce::Slider presenceSlider;
 
     juce::TextButton voiceModeBtn;
     juce::TextButton instModeBtn;
     juce::TextButton deepModeBtn;
+    juce::TextButton singleAnalysisBtn;
+    juce::TextButton stereoAnalysisBtn;
+    juce::TextButton presetButton;
     juce::TextButton scaleButton;
+
+    int currentPresetIdx = 0;
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     std::unique_ptr<SliderAttachment> dereverbAttachment;
     std::unique_ptr<SliderAttachment> focusAttachment;
+    std::unique_ptr<SliderAttachment> presenceAttachment;
 
     juce::Image logoImage;
     juce::Image brushedMetalBg;
