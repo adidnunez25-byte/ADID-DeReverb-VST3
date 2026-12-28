@@ -243,7 +243,26 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
 
         const float estLate = reverbEst[(size_t) k] * overSub * bandWeight;
         const float ratio   = juce::jlimit (0.0f, 1.0f, estLate / (pwr + kEpsilon));
-        float targetG       = std::pow (juce::jlimit (0.0f, 1.0f, 1.0f - ratio), curveExp);
+
+        // Direct-to-Reverb protection (DRR):
+        // When instantaneous energy is clearly ABOVE the decaying room floor,
+        // it is direct voice / accordion foreground -> preserve it near 1.0!
+        // Only suppress strongly when energy drops into the trailing room tail.
+        const float drr = pwr / (reverbEst[(size_t) k] + kEpsilon);
+        const float directProtect = instMode
+            ? juce::jlimit (0.0f, 1.0f, (drr - 1.05f) / 1.40f)
+            : (deepMode
+                ? juce::jlimit (0.0f, 1.0f, (drr - 1.35f) / 1.85f)
+                : juce::jlimit (0.0f, 1.0f, (drr - 1.15f) / 1.55f));
+
+        float targetG = std::pow (juce::jlimit (0.0f, 1.0f, 1.0f - ratio), curveExp);
+
+        // Keep foreground vocals/reeds full and upfront
+        targetG = targetG + directProtect * (1.0f - targetG) * (deepMode ? 0.72f : 0.88f);
+
+        // Subtle presence protection in 1.2 kHz - 4.2 kHz so voice never sounds buried
+        if (! instMode && freqHz >= 1200.0f && freqHz <= 4200.0f)
+            targetG = juce::jmax (targetG, juce::jmap (smoothAmt, 1.0f, deepMode ? 0.34f : 0.48f));
 
         targetG = juce::jlimit (minGain, 1.0f, targetG);
         if (amount <= 0.001f)
@@ -324,8 +343,12 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
                                             std::memory_order_relaxed);
     }
 
-    // 4. Apply gain mask, inverse FFT, overlap-add
-    constexpr float olaNorm = 1.0f / 1.5f;
+    // 4. Apply gain mask + gentle presence makeup compensation so voice steps forward
+    const float makeupDb = deepMode
+        ? (amount * 2.2f)
+        : (instMode ? (amount * 1.1f) : (amount * 1.8f));
+    const float makeupLin = std::pow (10.0f, makeupDb / 20.0f);
+    const float olaNorm = (1.0f / 1.5f) * makeupLin;
 
     for (int ch = 0; ch < activeChannels; ++ch)
     {
