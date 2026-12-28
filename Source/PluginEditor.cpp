@@ -342,62 +342,39 @@ void AdidDeReverbAudioProcessorEditor::buildBrushedMetalTexture (int width, int 
     g.setGradientFill (sheen);
     g.fillAll();
 
-    // Soft side vignette for realistic 3D faceplate curvature
-    juce::ColourGradient leftVig (juce::Colours::black.withAlpha (0.11f), 18.0f, 0.0f,
-                                  juce::Colours::transparentWhite, 120.0f, 0.0f, false);
+    // Clean edge-to-edge satin brushed aluminum (no dark 3D side rails)
+    // Subtle soft perimeter shading only
+    juce::ColourGradient leftVig (juce::Colours::black.withAlpha (0.055f), 0.0f, 0.0f,
+                                  juce::Colours::transparentWhite, 68.0f, 0.0f, false);
     g.setGradientFill (leftVig);
-    g.fillRect (18, 0, 105, height);
+    g.fillRect (0, 0, 70, height);
 
-    juce::ColourGradient rightVig (juce::Colours::transparentWhite, (float) (width - 120), 0.0f,
-                                   juce::Colours::black.withAlpha (0.14f), (float) (width - 18), 0.0f, false);
+    juce::ColourGradient rightVig (juce::Colours::transparentWhite, (float) (width - 68), 0.0f,
+                                   juce::Colours::black.withAlpha (0.055f), (float) width, 0.0f, false);
     g.setGradientFill (rightVig);
-    g.fillRect (width - 120, 0, 102, height);
+    g.fillRect (width - 68, 0, 68, height);
 
-    // 4. Deep 3D machined outer side chassis rails (dark anodized aluminum)
-    {
-        juce::ColourGradient leftRail (juce::Colour (0xFF282C31), 0.0f, 0.0f,
-                                       juce::Colour (0xFF565C64), 14.0f, 0.0f, false);
-        g.setGradientFill (leftRail);
-        g.fillRect (0, 0, 14, height);
+    // Thin clean hairline outer edge highlight
+    g.setColour (juce::Colours::white.withAlpha (0.85f));
+    g.fillRect (0, 0, width, 2);
+    g.setColour (juce::Colours::black.withAlpha (0.10f));
+    g.fillRect (0, 2, width, 1);
 
-        juce::ColourGradient rightRail (juce::Colour (0xFF565C64), (float) (width - 14), 0.0f,
-                                        juce::Colour (0xFF22252A), (float) width, 0.0f, false);
-        g.setGradientFill (rightRail);
-        g.fillRect (width - 14, 0, 14, height);
-
-        // Beveled polished aluminum inner chamfers
-        juce::ColourGradient leftChamfer (juce::Colour (0xFF8C9299), 14.0f, 0.0f,
-                                          juce::Colour (0xFFF4F6F8), 19.0f, 0.0f, false);
-        g.setGradientFill (leftChamfer);
-        g.fillRect (14, 0, 5, height);
-
-        juce::ColourGradient rightChamfer (juce::Colour (0xFFF0F2F5), (float) (width - 19), 0.0f,
-                                           juce::Colour (0xFF7D828A), (float) (width - 14), 0.0f, false);
-        g.setGradientFill (rightChamfer);
-        g.fillRect (width - 19, 0, 5, height);
-    }
-
-    // 5. Top 3D machined bevel highlight
-    g.setColour (juce::Colours::white.withAlpha (0.92f));
-    g.fillRect (19, 0, width - 38, 3);
-    g.setColour (juce::Colours::black.withAlpha (0.14f));
-    g.fillRect (19, 3, width - 38, 2);
-
-    // 6. Bottom 3D recessed step bar (matching Shifter reference)
+    // Bottom recessed step bar (edge-to-edge matching Shifter)
     const int barY = height - 48;
-    g.setColour (juce::Colours::black.withAlpha (0.22f));
-    g.fillRect (19, barY - 1, width - 38, 2);
-    g.setColour (juce::Colours::white.withAlpha (0.80f));
-    g.fillRect (19, barY + 1, width - 38, 2);
+    g.setColour (juce::Colours::black.withAlpha (0.20f));
+    g.fillRect (0, barY - 1, width, 2);
+    g.setColour (juce::Colours::white.withAlpha (0.78f));
+    g.fillRect (0, barY + 1, width, 2);
 
-    juce::ColourGradient bottomGrad (juce::Colour (0xFF1F2328).withAlpha (0.04f), 0.0f, (float) barY + 3.0f,
-                                     juce::Colour (0xFF1F2328).withAlpha (0.12f), 0.0f, (float) height, false);
+    juce::ColourGradient bottomGrad (juce::Colour (0xFF1F2328).withAlpha (0.03f), 0.0f, (float) barY + 3.0f,
+                                     juce::Colour (0xFF1F2328).withAlpha (0.10f), 0.0f, (float) height, false);
     g.setGradientFill (bottomGrad);
-    g.fillRect (19, barY + 3, width - 38, height - barY - 3);
+    g.fillRect (0, barY + 3, width, height - barY - 3);
 
-    // Bottom edge bevel
-    g.setColour (juce::Colours::black.withAlpha (0.35f));
-    g.fillRect (14, height - 3, width - 28, 3);
+    // Subtle bottom hairline edge
+    g.setColour (juce::Colours::black.withAlpha (0.20f));
+    g.fillRect (0, height - 2, width, 2);
 }
 
 void AdidDeReverbAudioProcessorEditor::updateModeButtonVisuals()
