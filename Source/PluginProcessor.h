@@ -48,6 +48,9 @@ public:
     float getGainReductionDb() const noexcept { return currentReductionDb.load(); }
     double getCurrentSampleRateHz() const noexcept { return currentSampleRate.load(); }
 
+    float getUiScale() const noexcept { return uiScale.load(); }
+    void setUiScale (float s) noexcept { uiScale.store (juce::jlimit (0.75f, 2.0f, s)); }
+
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
 private:
@@ -76,6 +79,7 @@ private:
 
     std::atomic<float> currentReductionDb { 0.0f };
     std::atomic<double> currentSampleRate { 48000.0 };
+    std::atomic<float> uiScale { 1.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AdidDeReverbAudioProcessor)
 };
