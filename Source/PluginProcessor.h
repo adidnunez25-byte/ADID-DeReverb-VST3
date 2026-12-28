@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include <array>
 #include <vector>
+#include <atomic>
 
 class AdidDeReverbAudioProcessor : public juce::AudioProcessor
 {
@@ -40,16 +41,20 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
 
-    static constexpr int fftOrder = 10;
-    static constexpr int fftSize  = 1 << fftOrder;      // 1024 samples
-    static constexpr int hopSize  = fftSize / 4;        // 256 samples (75% overlap)
-    static constexpr int numBins  = fftSize / 2 + 1;    // 513 bins
+    static constexpr int fftOrder   = 10;
+    static constexpr int fftSize    = 1 << fftOrder;      // 1024 samples
+    static constexpr int hopSize    = fftSize / 4;        // 256 samples (75% overlap)
+    static constexpr int numBins    = fftSize / 2 + 1;    // 513 bins
+    static constexpr int specBands  = 64;                 // Live OLED spectrum bars
 
     float getGainReductionDb() const noexcept { return currentReductionDb.load(); }
     double getCurrentSampleRateHz() const noexcept { return currentSampleRate.load(); }
 
     float getUiScale() const noexcept { return uiScale.load(); }
     void setUiScale (float s) noexcept { uiScale.store (juce::jlimit (0.75f, 2.0f, s)); }
+
+    void getSpectrumSnapshot (std::array<float, specBands>& outInput,
+                              std::array<float, specBands>& outReduction) const noexcept;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -62,7 +67,6 @@ private:
 
     std::array<float, fftSize> window {};
 
-    // Per-channel circular ring buffers (max 2 channels: Mono / Stereo)
     std::array<std::vector<float>, 2> inputFifo;
     std::array<std::vector<float>, 2> outputFifo;
     std::array<std::vector<float>, 2> fftWorkBuffer;
@@ -80,6 +84,9 @@ private:
     std::atomic<float> currentReductionDb { 0.0f };
     std::atomic<double> currentSampleRate { 48000.0 };
     std::atomic<float> uiScale { 1.0f };
+
+    std::array<std::atomic<float>, specBands> displayInput {};
+    std::array<std::atomic<float>, specBands> displayReduction {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AdidDeReverbAudioProcessor)
 };
