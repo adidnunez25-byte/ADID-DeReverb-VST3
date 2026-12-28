@@ -266,13 +266,46 @@ AdidDeReverbAudioProcessorEditor::~AdidDeReverbAudioProcessorEditor()
 
 void AdidDeReverbAudioProcessorEditor::setMode (int modeIdx)
 {
+    const int clamped = juce::jlimit (0, 2, modeIdx);
     if (auto* param = audioProcessor.apvts.getParameter ("mode"))
     {
-        const float norm = static_cast<float> (juce::jlimit (0, 2, modeIdx)) / 2.0f;
+        const float norm = static_cast<float> (clamped) / 2.0f;
         param->beginChangeGesture();
         param->setValueNotifyingHost (norm);
         param->endChangeGesture();
     }
+
+    // Automatically apply smart preset values to DEREVERB & FOCUS knobs when switching mode
+    // (user can still freely fine-tune either knob afterwards!)
+    float presetDeReverb = 45.0f;
+    float presetFocus    = 50.0f;
+
+    if (clamped == 1) // INST (Acordeon / Instrumentos)
+    {
+        presetDeReverb = 32.0f;
+        presetFocus    = 60.0f;
+    }
+    else if (clamped == 2) // DEEP (Sala muy viva / Profundo)
+    {
+        presetDeReverb = 72.0f;
+        presetFocus    = 78.0f;
+    }
+
+    if (auto* drParam = audioProcessor.apvts.getParameter ("dereverb"))
+    {
+        drParam->beginChangeGesture();
+        drParam->setValueNotifyingHost (drParam->convertTo0to1 (presetDeReverb));
+        drParam->endChangeGesture();
+    }
+    if (auto* fcParam = audioProcessor.apvts.getParameter ("focus"))
+    {
+        fcParam->beginChangeGesture();
+        fcParam->setValueNotifyingHost (fcParam->convertTo0to1 (presetFocus));
+        fcParam->endChangeGesture();
+    }
+
+    dereverbSlider.repaint();
+    focusSlider.repaint();
     faceplate.repaint();
 }
 
@@ -455,38 +488,46 @@ void AdidDeReverbAudioProcessorEditor::drawSpectrumScreen (juce::Graphics& g,
     const auto centre = bounds.getCentre();
     const float outerR = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
 
-    // 1. Recessed 3D "submerged" circular well carved into the brushed aluminum faceplate
-    //    (opposite lighting of the raised knobs: dark top-left inner wall, bright bottom-right lip!)
+    // 1. Deep 3D "submerged" circular tunnel carved into the thick satin aluminum faceplate
     {
-        // Outer milled chamfer lip catching overhead light on the bottom-right rim
-        juce::ColourGradient lipGrad (juce::Colour (0xFF9EA4AC), centre.x - outerR * 0.7f, centre.y - outerR * 0.7f,
-                                      juce::Colour (0xFFFFFFFF), centre.x + outerR * 0.7f, centre.y + outerR * 0.7f,
-                                      false);
-        lipGrad.addColour (0.45, juce::Colour (0xFFD3D8DE));
-        g.setGradientFill (lipGrad);
-        g.fillEllipse (centre.x - outerR - 4.0f, centre.y - outerR - 4.0f,
-                       (outerR + 4.0f) * 2.0f, (outerR + 4.0f) * 2.0f);
+        // Wide outer chamfered rim catching bright overhead studio light on bottom-right
+        juce::ColourGradient outerLip (juce::Colour (0xFF7D838B), centre.x - outerR * 0.72f, centre.y - outerR * 0.72f,
+                                       juce::Colour (0xFFFFFFFF), centre.x + outerR * 0.72f, centre.y + outerR * 0.72f,
+                                       false);
+        outerLip.addColour (0.35, juce::Colour (0xFFB0B6BE));
+        outerLip.addColour (0.68, juce::Colour (0xFFECEFF2));
+        g.setGradientFill (outerLip);
+        g.fillEllipse (centre.x - outerR - 6.0f, centre.y - outerR - 6.0f,
+                       (outerR + 6.0f) * 2.0f, (outerR + 6.0f) * 2.0f);
 
-        // Stepped recessed dark aluminum inner wall rings (creates deep submerged 3D cavity)
-        const int steps = 8;
+        // Deep 14-ring stepped cylindrical cavity descending 18px inward
+        const int steps = 14;
         for (int i = 0; i < steps; ++i)
         {
             const float t = static_cast<float> (i) / static_cast<float> (steps);
-            const float rStep = outerR - t * 9.0f;
-            const float shade = 0.42f * (1.0f - t) + 0.06f * t;
+            const float rStep = outerR - t * 17.5f;
+            // Darken sharply into the tunnel depth
+            const float shade = 0.46f * std::pow (1.0f - t, 1.35f) + 0.04f;
 
             juce::ColourGradient cavityGrad (
-                juce::Colour::fromFloatRGBA (shade * 0.55f, shade * 0.58f, shade * 0.63f, 1.0f),
-                centre.x - rStep * 0.5f, centre.y - rStep * 0.8f,
-                juce::Colour::fromFloatRGBA (shade * 1.45f, shade * 1.50f, shade * 1.58f, 1.0f),
-                centre.x + rStep * 0.5f, centre.y + rStep * 0.8f,
+                juce::Colour::fromFloatRGBA (shade * 0.38f, shade * 0.40f, shade * 0.45f, 1.0f),
+                centre.x - rStep * 0.65f, centre.y - rStep * 0.85f,
+                juce::Colour::fromFloatRGBA (std::min (1.0f, shade * 1.85f),
+                                             std::min (1.0f, shade * 1.90f),
+                                             std::min (1.0f, shade * 1.98f), 1.0f),
+                centre.x + rStep * 0.65f, centre.y + rStep * 0.85f,
                 false);
             g.setGradientFill (cavityGrad);
             g.fillEllipse (centre.x - rStep, centre.y - rStep, rStep * 2.0f, rStep * 2.0f);
         }
+
+        // Subtle dark circular machined groove mid-tunnel
+        const float grooveR = outerR - 7.5f;
+        g.setColour (juce::Colours::black.withAlpha (0.38f));
+        g.drawEllipse (centre.x - grooveR, centre.y - grooveR, grooveR * 2.0f, grooveR * 2.0f, 1.2f);
     }
 
-    const float glassR = outerR - 10.5f;
+    const float glassR = outerR - 18.0f;
     const auto glassRect = juce::Rectangle<float> (centre.x - glassR, centre.y - glassR,
                                                    glassR * 2.0f, glassR * 2.0f);
 
@@ -578,11 +619,18 @@ void AdidDeReverbAudioProcessorEditor::drawSpectrumScreen (juce::Graphics& g,
     g.drawText ("IN", (int) (centre.x - 30), (int) (glassRect.getBottom() - 28), 60, 12,
                 juce::Justification::centred, false);
 
-    // Subtle deep inner ambient shadow at TOP of circular cavity (makes it look sunken!)
-    juce::ColourGradient topInnerShadow (juce::Colours::black.withAlpha (0.72f), centre.x, glassRect.getY(),
-                                         juce::Colours::transparentBlack, centre.x, centre.y - glassR * 0.15f, false);
-    g.setGradientFill (topInnerShadow);
-    g.fillEllipse (glassRect);
+    // Deep overhanging inner ambient shadow crescent (strong 3D submerged depth)
+    {
+        juce::ColourGradient topInnerShadow (juce::Colours::black.withAlpha (0.86f), centre.x - glassR * 0.15f, glassRect.getY(),
+                                             juce::Colours::transparentBlack, centre.x, centre.y + glassR * 0.05f, false);
+        g.setGradientFill (topInnerShadow);
+        g.fillEllipse (glassRect);
+
+        juce::ColourGradient edgeAO (juce::Colours::transparentBlack, centre.x, centre.y,
+                                     juce::Colours::black.withAlpha (0.68f), centre.x + glassR, centre.y, true);
+        g.setGradientFill (edgeAO);
+        g.fillEllipse (glassRect);
+    }
 
     // Subtle top curved lens reflection
     juce::ColourGradient glassGlare (juce::Colours::white.withAlpha (0.10f), centre.x, glassRect.getY() + 4.0f,
@@ -719,9 +767,9 @@ void AdidDeReverbAudioProcessorEditor::resized()
     dereverbSlider.setBounds (38, knobY, knobSize, knobSize);
     focusSlider.setBounds    (w - 38 - knobSize, knobY, knobSize, knobSize);
 
-    // Centered round 3D recessed OLED spectrum porthole between the two 3D knobs
-    const float specSize = 204.0f;
-    spectrumBounds = juce::Rectangle<float> ((w - specSize) * 0.5f, 140.0f, specSize, specSize);
+    // Centered deep 3D recessed OLED spectrum porthole (slightly larger so glass stays spacious)
+    const float specSize = 216.0f;
+    spectrumBounds = juce::Rectangle<float> ((w - specSize) * 0.5f, 134.0f, specSize, specSize);
 
     // 3 tactile preset/mode buttons centered beneath spectrum screen (VOICE | INST | DEEP)
     const int btnW = 88;
