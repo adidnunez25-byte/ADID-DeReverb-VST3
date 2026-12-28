@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
+#include <array>
 
 class ShifterKnobLookAndFeel : public juce::LookAndFeel_V4
 {
@@ -25,7 +26,7 @@ public:
     void resized() override;
 
     static constexpr int kBaseWidth  = 860;
-    static constexpr int kBaseHeight = 440;
+    static constexpr int kBaseHeight = 520;
 
 private:
     class ScaledFaceplate : public juce::Component
@@ -38,8 +39,11 @@ private:
     };
 
     void paintFaceplate (juce::Graphics& g);
+    void drawSpectrumScreen (juce::Graphics& g, juce::Rectangle<float> bounds);
+    void drawModeButton (juce::Graphics& g, juce::Rectangle<float> bounds,
+                         const juce::String& label, bool active);
     void timerCallback() override;
-    void updateModeButtonVisuals();
+    void setMode (int modeIdx);
     void buildBrushedMetalTexture (int width, int height);
     void showScaleMenu();
     void applyUiScale (float newScale);
@@ -51,7 +55,10 @@ private:
 
     juce::Slider dereverbSlider;
     juce::Slider focusSlider;
-    juce::TextButton modeButton;
+
+    juce::TextButton voiceModeBtn;
+    juce::TextButton instModeBtn;
+    juce::TextButton deepModeBtn;
     juce::TextButton scaleButton;
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
@@ -60,6 +67,10 @@ private:
 
     juce::Image logoImage;
     juce::Image brushedMetalBg;
+
+    juce::Rectangle<float> spectrumBounds;
+    std::array<float, AdidDeReverbAudioProcessor::specBands> liveInputSpec {};
+    std::array<float, AdidDeReverbAudioProcessor::specBands> liveReductionSpec {};
 
     float displayedReductionDb = 0.0f;
     float currentScale = 1.0f;
