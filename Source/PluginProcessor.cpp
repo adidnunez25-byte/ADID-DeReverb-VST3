@@ -150,27 +150,42 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
         forwardFFT.performRealOnlyForwardTransform (work.data(), true);
     }
 
-    // 2. Late-reverb power estimation + frequency-dependent weighting
-    // Mode VOICE: targets room reflections (200 Hz - 7 kHz), stronger tail suppression
-    // Mode INST (Accordion/Instruments): gentler floor & harmonic preservation
-    const float decayTimeSec = instMode
-        ? juce::jmap (focus, 0.45f, 0.14f)
-        : juce::jmap (focus, 0.32f, 0.09f);
+    // 2. Natural, transparent late-reverb estimation (v1.1)
+    // Key fix: During rising/direct voice energy, reverbEst rises VERY slowly
+    // so it never mistakes a sung vowel or accordion note for room reverb.
+    // Smooth curve keeps 0-50% silky and musical with zero harsh gating.
+    const float smoothAmt = amount * (0.45f + 0.55f * amount);
 
-    const float decayCoeff = std::exp (-hopSec / decayTimeSec);
-    const float overSub    = instMode
-        ? juce::jmap (amount, 0.0f, 1.55f)
-        : juce::jmap (amount, 0.0f, 2.35f);
-    const float minGain    = instMode
-        ? juce::jmap (amount, 1.0f, 0.16f)
-        : juce::jmap (amount, 1.0f, 0.06f);
-    const float attackG    = instMode ? 0.42f : 0.52f;
-    const float releaseG   = instMode
-        ? juce::jmap (focus, 0.18f, 0.34f)
-        : juce::jmap (focus, 0.24f, 0.44f);
+    const float tailDecaySec = instMode
+        ? juce::jmap (focus, 0.90f, 0.42f)
+        : juce::jmap (focus, 0.72f, 0.28f);
 
-    float avgGain = 0.0f;
+    const float decayCoeff = std::exp (-hopSec / tailDecaySec);
+
+    // Very slow onset tracking prevents eating direct vocals/reeds
+    const float onsetTrack = instMode ? 0.030f : 0.045f;
+
+    // Musical subtraction ceiling (no hard cutting)
+    const float overSub = instMode
+        ? juce::jmap (smoothAmt, 0.0f, 0.68f)
+        : juce::jmap (smoothAmt, 0.0f, 0.95f);
+
+    // Soft attenuation floor: never chokes voices or tails to silence
+    const float minGain = instMode
+        ? juce::jmap (smoothAmt, 1.0f, 0.42f)   // max ~ -7.5 dB per bin
+        : juce::jmap (smoothAmt, 1.0f, 0.30f);  // max ~ -10.4 dB per bin
+
+    // Fast transparent opening, smooth natural closing
+    const float attackG  = instMode ? 0.68f : 0.72f;
+    const float releaseG = instMode
+        ? juce::jmap (focus, 0.09f, 0.16f)
+        : juce::jmap (focus, 0.12f, 0.22f);
+
     const float nyquist = static_cast<float> (sr) * 0.5f;
+
+    // Track average gain weighted toward active signal bins for realistic GR readout
+    float weightedGainSum = 0.0f;
+    float weightSum       = 0.0f;
 
     for (int k = 0; k < numBins; ++k)
     {
@@ -183,30 +198,43 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
             pwr = std::max (pwr, re * re + im * im);
         }
 
-        // Fast smoothed power
-        smoothPower[(size_t) k] = 0.65f * smoothPower[(size_t) k] + 0.35f * pwr;
+        // Smooth instantaneous power estimate
+        smoothPower[(size_t) k] = 0.60f * smoothPower[(size_t) k] + 0.40f * pwr;
 
-        // Track late reverb tail using minimum-biased exponential decay
+        // Asymmetric late-reverb model:
+        //  - Rising energy = likely direct sound -> barely update reverb floor
+        //  - Falling energy = likely room tail -> decay smoothly
         const float currentR = reverbEst[(size_t) k];
-        const float decayedR = currentR * decayCoeff + smoothPower[(size_t) k] * (1.0f - decayCoeff);
-        if (smoothPower[(size_t) k] < currentR)
-            reverbEst[(size_t) k] = 0.55f * currentR + 0.45f * smoothPower[(size_t) k];
-        else
-            reverbEst[(size_t) k] = decayedR;
+        const float sp       = smoothPower[(size_t) k];
 
-        // Subtle band weighting (less low-end thinning, focused on room reflections)
+        if (sp > currentR)
+        {
+            reverbEst[(size_t) k] = currentR + onsetTrack * (sp - currentR);
+        }
+        else
+        {
+            reverbEst[(size_t) k] = currentR * decayCoeff + sp * (1.0f - decayCoeff);
+        }
+
+        // Gentle frequency weighting:
+        // Preserve low-end warmth (< 180 Hz) & airy breath/brilliance (> 7 kHz)
         const float freqHz = (static_cast<float> (k) / static_cast<float> (numBins - 1)) * nyquist;
         float bandWeight = 1.0f;
-        if (freqHz < 120.0f)
-            bandWeight = instMode ? 0.35f : 0.50f;
-        else if (freqHz > 180.0f && freqHz < 5500.0f)
-            bandWeight = instMode ? 1.00f : 1.15f;
-        else if (freqHz > 8500.0f)
-            bandWeight = instMode ? 0.65f : 0.85f;
+        if (freqHz < 160.0f)
+            bandWeight = instMode ? 0.25f : 0.35f;
+        else if (freqHz < 300.0f)
+            bandWeight = instMode ? 0.60f : 0.72f;
+        else if (freqHz > 6500.0f)
+            bandWeight = instMode ? 0.45f : 0.58f;
 
+        // Only attenuate noticeably when energy is actually decaying below its recent peak
         const float estLate = reverbEst[(size_t) k] * overSub * bandWeight;
-        const float cleanPwr = std::max (0.0f, pwr - estLate);
-        float targetG = cleanPwr / (pwr + kEpsilon);
+
+        // Soft-knee amplitude Wiener gain (much gentler than power subtraction)
+        const float ratio = juce::jlimit (0.0f, 1.0f, estLate / (pwr + kEpsilon));
+        float targetG = std::sqrt (juce::jlimit (0.0f, 1.0f, 1.0f - ratio));
+
+        // Clamp strictly above floor
         targetG = juce::jlimit (minGain, 1.0f, targetG);
 
         if (amount <= 0.001f)
@@ -215,14 +243,25 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
         tempGain[(size_t) k] = targetG;
     }
 
-    // 3. Frequency smoothing (3-bin kernel) + temporal attack/release smoothing
+    // 3. Wide 5-bin frequency smoothing (eliminates choppy/robotic artifacts)
+    //    + smooth temporal attack/release
     for (int k = 0; k < numBins; ++k)
     {
         float gSmoothed = tempGain[(size_t) k];
-        if (k > 0 && k < numBins - 1)
+        if (k >= 2 && k < numBins - 2)
+        {
+            gSmoothed = 0.10f * tempGain[(size_t) (k - 2)]
+                      + 0.20f * tempGain[(size_t) (k - 1)]
+                      + 0.40f * tempGain[(size_t) k]
+                      + 0.20f * tempGain[(size_t) (k + 1)]
+                      + 0.10f * tempGain[(size_t) (k + 2)];
+        }
+        else if (k >= 1 && k < numBins - 1)
+        {
             gSmoothed = 0.25f * tempGain[(size_t) (k - 1)]
                       + 0.50f * tempGain[(size_t) k]
                       + 0.25f * tempGain[(size_t) (k + 1)];
+        }
 
         const float pg = prevGain[(size_t) k];
         const float coeff = (gSmoothed > pg) ? attackG : releaseG;
@@ -230,15 +269,16 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
         prevGain[(size_t) k]  = finalG;
         frameGain[(size_t) k] = finalG;
 
-        avgGain += finalG;
+        const float w = smoothPower[(size_t) k] + 1.0e-7f;
+        weightedGainSum += finalG * w;
+        weightSum       += w;
     }
 
-    avgGain /= static_cast<float> (numBins);
-    const float grDb = juce::jlimit (-24.0f, 0.0f, 20.0f * std::log10 (std::max (avgGain, 1.0e-3f)));
+    const float avgGain = (weightSum > 0.0f) ? (weightedGainSum / weightSum) : 1.0f;
+    const float grDb = juce::jlimit (-18.0f, 0.0f, 20.0f * std::log10 (std::max (avgGain, 1.0e-3f)));
     currentReductionDb.store (grDb);
 
     // 4. Apply gain mask, inverse FFT, and overlap-add back into output FIFO
-    // Hann window at 75% overlap sums to 2.0 (analysis only = 2.0, analysis*synthesis = 1.5)
     constexpr float olaNorm = 1.0f / 1.5f;
 
     for (int ch = 0; ch < activeChannels; ++ch)
