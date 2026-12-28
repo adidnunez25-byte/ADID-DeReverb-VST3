@@ -232,6 +232,17 @@ AdidDeReverbAudioProcessorEditor::AdidDeReverbAudioProcessorEditor (AdidDeReverb
     dereverbAttachment = std::make_unique<SliderAttachment> (audioProcessor.apvts, "dereverb", dereverbSlider);
     focusAttachment    = std::make_unique<SliderAttachment> (audioProcessor.apvts, "focus", focusSlider);
 
+    // Presence horizontal slider (transparent interactive overlay drawn cleanly in paintFaceplate)
+    presenceSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    presenceSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    presenceSlider.setColour (juce::Slider::trackColourId, juce::Colours::transparentBlack);
+    presenceSlider.setColour (juce::Slider::backgroundColourId, juce::Colours::transparentBlack);
+    presenceSlider.setColour (juce::Slider::thumbColourId, juce::Colours::transparentBlack);
+    presenceSlider.setTooltip ("PRESENCE: devuelve aire y claridad a la voz o acordeon (50% = neutral)");
+    presenceSlider.onValueChange = [this] { faceplate.repaint (420, 444, 410, 58); };
+    faceplate.addAndMakeVisible (presenceSlider);
+    presenceAttachment = std::make_unique<SliderAttachment> (audioProcessor.apvts, "presence", presenceSlider);
+
     auto setupHiddenBtn = [this] (juce::TextButton& b, const juce::String& tip, std::function<void()> cb)
     {
         b.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
@@ -244,15 +255,24 @@ AdidDeReverbAudioProcessorEditor::AdidDeReverbAudioProcessorEditor (AdidDeReverb
         faceplate.addAndMakeVisible (b);
     };
 
-    setupHiddenBtn (voiceModeBtn, "Modo VOICE: limpieza equilibrada para voces y dialogos", [this] { setMode (0); });
-    setupHiddenBtn (instModeBtn,  "Modo INST: optimizado para acordeon e instrumentos",       [this] { setMode (1); });
-    setupHiddenBtn (deepModeBtn,  "Modo DEEP: reduccion mas fuerte para cuartos muy vivos",  [this] { setMode (2); });
-    setupHiddenBtn (scaleButton,  "Tamano de la interfaz (hasta 200%)",                      [this] { showScaleMenu(); });
+    setupHiddenBtn (voiceModeBtn,      "Modo VOICE: limpieza equilibrada para voces y dialogos", [this] { setMode (0); });
+    setupHiddenBtn (instModeBtn,       "Modo INST: optimizado para acordeon e instrumentos",       [this] { setMode (1); });
+    setupHiddenBtn (deepModeBtn,       "Modo DEEP: reduccion mas fuerte para cuartos muy vivos",  [this] { setMode (2); });
+    setupHiddenBtn (singleAnalysisBtn, "Analisis SINGLE: mono/vinculado ideal para voz centrada", [this] { setAnalysisMode (0); });
+    setupHiddenBtn (stereoAnalysisBtn, "Analisis STEREO: canales L/R independientes",             [this] { setAnalysisMode (1); });
+    setupHiddenBtn (presetButton,      "Presets profesionales para voces y acordeon",             [this] { showPresetMenu(); });
+    setupHiddenBtn (scaleButton,       "Tamano de la interfaz (hasta 200%)",                      [this] { showScaleMenu(); });
 
     faceplate.setSize (kBaseWidth, kBaseHeight);
     addAndMakeVisible (faceplate);
 
     buildBrushedMetalTexture (kBaseWidth, kBaseHeight);
+    setResizable (true, false);
+    setResizeLimits (juce::roundToInt (kBaseWidth * 0.75f),
+                     juce::roundToInt (kBaseHeight * 0.75f),
+                     juce::roundToInt (kBaseWidth * 2.0f),
+                     juce::roundToInt (kBaseHeight * 2.0f));
+    getConstrainer()->setFixedAspectRatio (static_cast<double> (kBaseWidth) / static_cast<double> (kBaseHeight));
     applyUiScale (audioProcessor.getUiScale());
     startTimerHz (30);
 }
@@ -262,6 +282,77 @@ AdidDeReverbAudioProcessorEditor::~AdidDeReverbAudioProcessorEditor()
     stopTimer();
     dereverbSlider.setLookAndFeel (nullptr);
     focusSlider.setLookAndFeel (nullptr);
+}
+
+void AdidDeReverbAudioProcessorEditor::setAnalysisMode (int idx)
+{
+    if (auto* param = audioProcessor.apvts.getParameter ("analysis"))
+    {
+        param->beginChangeGesture();
+        param->setValueNotifyingHost (idx == 1 ? 1.0f : 0.0f);
+        param->endChangeGesture();
+    }
+    faceplate.repaint();
+}
+
+void AdidDeReverbAudioProcessorEditor::showPresetMenu()
+{
+    juce::PopupMenu menu;
+    menu.addItem (1, "Voz Estudio Limpia",  true, currentPresetIdx == 1);
+    menu.addItem (2, "Voz Cuarto Vivo",     true, currentPresetIdx == 2);
+    menu.addSeparator();
+    menu.addItem (3, "Acordeon Tipico",     true, currentPresetIdx == 3);
+    menu.addItem (4, "Acordeon en Vivo",    true, currentPresetIdx == 4);
+    menu.addSeparator();
+    menu.addItem (5, "Limpieza Profunda",   true, currentPresetIdx == 5);
+    menu.addItem (6, "Natural / Sutil",     true, currentPresetIdx == 6);
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetButton),
+                        [safeThis = juce::Component::SafePointer<AdidDeReverbAudioProcessorEditor> (this)] (int result)
+                        {
+                            if (safeThis != nullptr && result >= 1 && result <= 6)
+                                safeThis->applyPreset (result);
+                        });
+}
+
+void AdidDeReverbAudioProcessorEditor::applyPreset (int presetId)
+{
+    struct PresetDef { int mode; float dereverb; float focus; float presence; int analysis; };
+    PresetDef p { 0, 45.0f, 50.0f, 50.0f, 0 };
+
+    switch (presetId)
+    {
+        case 1: p = { 0, 38.0f, 48.0f, 56.0f, 0 }; break; // Voz Estudio Limpia
+        case 2: p = { 0, 62.0f, 64.0f, 62.0f, 0 }; break; // Voz Cuarto Vivo
+        case 3: p = { 1, 30.0f, 58.0f, 54.0f, 1 }; break; // Acordeon Tipico
+        case 4: p = { 1, 48.0f, 66.0f, 60.0f, 1 }; break; // Acordeon en Vivo
+        case 5: p = { 2, 75.0f, 80.0f, 65.0f, 0 }; break; // Limpieza Profunda
+        case 6: p = { 0, 20.0f, 40.0f, 50.0f, 0 }; break; // Natural / Sutil
+        default: break;
+    }
+
+    currentPresetIdx = presetId;
+
+    auto setParam = [this] (const char* id, float rawVal)
+    {
+        if (auto* param = audioProcessor.apvts.getParameter (id))
+        {
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (param->convertTo0to1 (rawVal));
+            param->endChangeGesture();
+        }
+    };
+
+    setParam ("mode",     static_cast<float> (p.mode));
+    setParam ("dereverb", p.dereverb);
+    setParam ("focus",    p.focus);
+    setParam ("presence", p.presence);
+    setParam ("analysis", static_cast<float> (p.analysis));
+
+    dereverbSlider.repaint();
+    focusSlider.repaint();
+    presenceSlider.repaint();
+    faceplate.repaint();
 }
 
 void AdidDeReverbAudioProcessorEditor::setMode (int modeIdx)
@@ -704,12 +795,108 @@ void AdidDeReverbAudioProcessorEditor::paintFaceplate (juce::Graphics& g)
     g.drawText ("FOCUS",    rightC - 80, 354, 160, 22, juce::Justification::centred, false);
 
     // Small mode subtitle centered below buttons
-    const juce::String modeHint = (activeMode == 0) ? "VOZ / DIALOGO"
-                                : (activeMode == 1) ? "ACORDEON / INSTRUMENTOS"
-                                                    : "SALA MUY VIVA / PROFUNDO";
-    g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::plain)).withExtraKerningFactor (0.20f));
-    g.setColour (juce::Colour (0xFF4D535C));
-    g.drawText (modeHint, (w - 280) / 2, 434, 280, 20, juce::Justification::centred, false);
+    g.setFont (juce::Font (juce::FontOptions (9.5f, juce::Font::plain)).withExtraKerningFactor (0.24f));
+    g.setColour (juce::Colour (0xFF5A616B));
+    g.drawText ("ADAPTIVE ENGINE", (w - 280) / 2, 368, 280, 14, juce::Justification::centred, false);
+
+    // Lower control strip separator
+    g.setColour (juce::Colours::black.withAlpha (0.09f));
+    g.fillRect (48, 440, w - 96, 1);
+    g.setColour (juce::Colours::white.withAlpha (0.55f));
+    g.fillRect (48, 441, w - 96, 1);
+
+    // Left: ANALYSIS selector (SINGLE / STEREO)
+    const int analysisMode = juce::jlimit (0, 1, static_cast<int> (audioProcessor.apvts.getRawParameterValue ("analysis")->load()));
+    g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)).withExtraKerningFactor (0.22f));
+    g.setColour (juce::Colour (0xFF3E434B));
+    g.drawText ("ANALYSIS", 48, 464, 100, 24, juce::Justification::centredLeft, false);
+
+    drawModeButton (g, singleAnalysisBtn.getBounds().toFloat(), "SINGLE", analysisMode == 0);
+    drawModeButton (g, stereoAnalysisBtn.getBounds().toFloat(), "STEREO", analysisMode == 1);
+
+    // Right: PRESENCE horizontal slider bar (0% - 100%)
+    {
+        const float presVal = static_cast<float> (presenceSlider.getValue());
+        const float presNorm = juce::jlimit (0.0f, 1.0f, presVal / 100.0f);
+        const auto pb = presenceSlider.getBounds().toFloat();
+        const float trackH = 8.0f;
+        const float trackY = pb.getCentreY() - trackH * 0.5f;
+
+        g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)).withExtraKerningFactor (0.22f));
+        g.setColour (juce::Colour (0xFF3E434B));
+        g.drawText ("PRESENCE", (int) (pb.getX() - 96), (int) (pb.getCentreY() - 12), 88, 24,
+                    juce::Justification::centredRight, false);
+
+        // Recessed track trough
+        g.setColour (juce::Colours::white.withAlpha (0.65f));
+        g.fillRoundedRectangle (pb.getX(), trackY + 1.0f, pb.getWidth(), trackH, 4.0f);
+        g.setColour (juce::Colour (0xFF23272E));
+        g.fillRoundedRectangle (pb.getX(), trackY, pb.getWidth(), trackH, 4.0f);
+
+        // Active orange-red presence fill bar
+        if (presNorm > 0.005f)
+        {
+            juce::ColourGradient pGrad (juce::Colour (0xFFE04527), pb.getX(), trackY,
+                                        juce::Colour (0xFFFF6D48), pb.getX() + pb.getWidth() * presNorm, trackY, false);
+            g.setGradientFill (pGrad);
+            g.fillRoundedRectangle (pb.getX(), trackY, pb.getWidth() * presNorm, trackH, 4.0f);
+        }
+
+        // Neutral 50% detent tick
+        const float midX = pb.getX() + pb.getWidth() * 0.5f;
+        g.setColour (juce::Colours::white.withAlpha (0.35f));
+        g.drawVerticalLine ((int) midX, trackY - 3.0f, trackY + trackH + 3.0f);
+
+        // Machined 3D chrome circular slider thumb
+        const float tx = pb.getX() + pb.getWidth() * presNorm;
+        const float tr = 9.0f;
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.fillEllipse (tx - tr, pb.getCentreY() - tr + 2.0f, tr * 2.0f, tr * 2.0f);
+
+        juce::ColourGradient tg (juce::Colour (0xFFFFFFFF), tx - tr * 0.4f, pb.getCentreY() - tr,
+                                 juce::Colour (0xFF6B7078), tx + tr * 0.4f, pb.getCentreY() + tr, false);
+        g.setGradientFill (tg);
+        g.fillEllipse (tx - tr, pb.getCentreY() - tr, tr * 2.0f, tr * 2.0f);
+        g.setColour (juce::Colour (0xFF22262C));
+        g.fillEllipse (tx - 3.5f, pb.getCentreY() - 3.5f, 7.0f, 7.0f);
+
+        // Live percentage readout
+        g.setFont (juce::Font (juce::FontOptions (11.5f, juce::Font::bold)).withExtraKerningFactor (0.08f));
+        g.setColour (juce::Colour (0xFF2B2F35));
+        g.drawText (juce::String (juce::roundToInt (presVal)) + "%",
+                    (int) (pb.getRight() + 10), (int) (pb.getCentreY() - 12), 48, 24,
+                    juce::Justification::centredLeft, false);
+    }
+
+    // Top-left PRESETS menu pill (symmetrical with top-right scale pill!)
+    {
+        const auto prb = presetButton.getBounds().toFloat();
+        g.setColour (juce::Colours::black.withAlpha (0.06f));
+        g.fillRoundedRectangle (prb, 5.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.18f));
+        g.drawRoundedRectangle (prb, 5.0f, 1.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.55f));
+        g.drawRoundedRectangle (prb.translated (0.0f, 1.0f), 5.0f, 0.8f);
+
+        const juce::String pName = (currentPresetIdx == 1) ? "VOZ ESTUDIO"
+                                 : (currentPresetIdx == 2) ? "VOZ CUARTO"
+                                 : (currentPresetIdx == 3) ? "ACORDEON"
+                                 : (currentPresetIdx == 4) ? "ACORD. VIVO"
+                                 : (currentPresetIdx == 5) ? "PROFUNDO"
+                                 : (currentPresetIdx == 6) ? "NATURAL"
+                                                           : "PRESETS";
+        g.setColour (juce::Colour (0xFF2E3238));
+        g.setFont (juce::Font (juce::FontOptions (10.5f, juce::Font::bold)).withExtraKerningFactor (0.08f));
+        g.drawText (pName, prb.withTrimmedRight (16.0f).toNearestInt(), juce::Justification::centred, false);
+
+        juce::Path chev;
+        const float cx = prb.getRight() - 11.0f;
+        const float cy = prb.getCentreY() - 1.5f;
+        chev.startNewSubPath (cx - 3.5f, cy);
+        chev.lineTo (cx, cy + 3.5f);
+        chev.lineTo (cx + 3.5f, cy);
+        g.strokePath (chev, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
 
     // Top-right UI scale menu pill (75% - 200%)
     {
@@ -764,6 +951,15 @@ void AdidDeReverbAudioProcessorEditor::resized()
     const int knobSize = 204;
     const int knobY = 140;
 
+    // Sync faceplate transform whenever the user drags any window edge/corner to resize
+    if (getWidth() > 0)
+    {
+        currentScale = juce::jlimit (0.75f, 2.0f, static_cast<float> (getWidth()) / static_cast<float> (kBaseWidth));
+        audioProcessor.setUiScale (currentScale);
+        faceplate.setTransform (juce::AffineTransform::scale (currentScale));
+        faceplate.repaint (w - 94, 14, 72, 32);
+    }
+
     dereverbSlider.setBounds (38, knobY, knobSize, knobSize);
     focusSlider.setBounds    (w - 38 - knobSize, knobY, knobSize, knobSize);
 
@@ -773,15 +969,21 @@ void AdidDeReverbAudioProcessorEditor::resized()
 
     // 3 tactile preset/mode buttons centered beneath spectrum screen (VOICE | INST | DEEP)
     const int btnW = 88;
-    const int btnH = 42;
+    const int btnH = 40;
     const int gap  = 12;
     const int totalW = btnW * 3 + gap * 2;
     const int startX = (w - totalW) / 2;
-    const int btnY   = 382;
+    const int btnY   = 386;
 
     voiceModeBtn.setBounds (startX, btnY, btnW, btnH);
     instModeBtn.setBounds  (startX + btnW + gap, btnY, btnW, btnH);
     deepModeBtn.setBounds  (startX + (btnW + gap) * 2, btnY, btnW, btnH);
 
-    scaleButton.setBounds (w - 88, 18, 62, 24);
+    // Lower studio strip: ANALYSIS (SINGLE | STEREO) on left, PRESENCE bar on right
+    singleAnalysisBtn.setBounds (144, 460, 74, 32);
+    stereoAnalysisBtn.setBounds (226, 460, 74, 32);
+    presenceSlider.setBounds    (528, 460, 232, 32);
+
+    presetButton.setBounds (26, 18, 120, 24);
+    scaleButton.setBounds  (w - 88, 18, 62, 24);
 }
