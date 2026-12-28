@@ -13,9 +13,11 @@ void ShifterKnobLookAndFeel::drawRotarySlider (juce::Graphics& g,
     const auto centre = bounds.getCentre();
     const float radius = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f;
 
-    const float arcRadius  = radius - 8.0f;
-    const float knobRadius = radius * 0.72f;
+    const float arcRadius  = radius - 10.0f;
+    const float knobRadius = radius * 0.69f;
     const float angle      = rotaryStartAngle + sliderPosProportional * (rotaryEndAngle - rotaryStartAngle);
+    const float sideX      = static_cast<float> (slider.getProperties().getWithDefault ("sideOffsetX", 0.0));
+    const float sideY      = 6.5f;
 
     // 1. Recessed outer arc groove on brushed aluminum
     {
@@ -52,33 +54,57 @@ void ShifterKnobLookAndFeel::drawRotarySlider (juce::Graphics& g,
         g.strokePath (valArc, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 
-    // 3. Multi-layer 3D cast shadows (ambient + downward directional)
+    // 3. Multi-layer 3D cast shadows angled outward & downward (matches angled camera perspective)
     {
         juce::Path basePath;
-        basePath.addEllipse (centre.x - knobRadius, centre.y - knobRadius, knobRadius * 2.0f, knobRadius * 2.0f);
+        basePath.addEllipse (centre.x + sideX * 0.75f - knobRadius,
+                             centre.y + sideY * 0.85f - knobRadius,
+                             knobRadius * 2.0f, knobRadius * 2.0f);
 
-        juce::DropShadow wideShadow (juce::Colours::black.withAlpha (0.30f), 32, { 0, 18 });
+        juce::DropShadow wideShadow (juce::Colours::black.withAlpha (0.30f), 34, { (int) (sideX * 0.7f), 20 });
         wideShadow.drawForPath (g, basePath);
 
-        juce::DropShadow tightShadow (juce::Colours::black.withAlpha (0.42f), 14, { 0, 9 });
+        juce::DropShadow tightShadow (juce::Colours::black.withAlpha (0.44f), 14, { (int) (sideX * 0.45f), 10 });
         tightShadow.drawForPath (g, basePath);
 
-        juce::DropShadow contactShadow (juce::Colours::black.withAlpha (0.50f), 5, { 0, 4 });
+        juce::DropShadow contactShadow (juce::Colours::black.withAlpha (0.52f), 5, { (int) (sideX * 0.25f), 4 });
         contactShadow.drawForPath (g, basePath);
     }
 
-    // 4. 3D Cylindrical chrome base skirt (creates thick hardware height!)
+    // 4. True 3D extruded cylindrical brushed-chrome side wall ("de lado" perspective!)
     {
-        const float skirtOffsetY = 5.5f;
-        juce::ColourGradient skirtGrad (juce::Colour (0xFF565B62), centre.x - knobRadius, centre.y + skirtOffsetY,
-                                        juce::Colour (0xFF2B2E33), centre.x + knobRadius, centre.y + knobRadius + skirtOffsetY,
-                                        false);
-        skirtGrad.addColour (0.25, juce::Colour (0xFFB0B5BC));
-        skirtGrad.addColour (0.50, juce::Colour (0xFF43484E));
-        skirtGrad.addColour (0.75, juce::Colour (0xFF9EA4AC));
-        g.setGradientFill (skirtGrad);
-        g.fillEllipse (centre.x - knobRadius, centre.y - knobRadius + skirtOffsetY,
-                       knobRadius * 2.0f, knobRadius * 2.0f);
+        const int slices = 14;
+        for (int s = slices; s >= 1; --s)
+        {
+            const float t  = static_cast<float> (s) / static_cast<float> (slices);
+            const float ox = sideX * t;
+            const float oy = sideY * t;
+
+            // Back-to-front metallic shading simulating turned aluminum barrel
+            const float shade = 0.55f + 0.45f * std::sin (t * juce::MathConstants<float>::pi);
+            juce::Colour topC = juce::Colour::fromFloatRGBA (0.86f * shade, 0.88f * shade, 0.90f * shade, 1.0f);
+            juce::Colour botC = juce::Colour::fromFloatRGBA (0.20f * shade, 0.22f * shade, 0.25f * shade, 1.0f);
+
+            juce::ColourGradient barrelGrad (topC, centre.x + ox - knobRadius * 0.5f, centre.y + oy - knobRadius,
+                                             botC, centre.x + ox + knobRadius * 0.5f, centre.y + oy + knobRadius,
+                                             false);
+            barrelGrad.addColour (0.28, juce::Colour::fromFloatRGBA (0.94f * shade, 0.95f * shade, 0.97f * shade, 1.0f));
+            barrelGrad.addColour (0.55, juce::Colour::fromFloatRGBA (0.42f * shade, 0.45f * shade, 0.49f * shade, 1.0f));
+            barrelGrad.addColour (0.78, juce::Colour::fromFloatRGBA (0.76f * shade, 0.78f * shade, 0.81f * shade, 1.0f));
+
+            g.setGradientFill (barrelGrad);
+            g.fillEllipse (centre.x + ox - knobRadius,
+                           centre.y + oy - knobRadius,
+                           knobRadius * 2.0f,
+                           knobRadius * 2.0f);
+        }
+
+        // Crisp dark separation seam where barrel meets faceplate
+        g.setColour (juce::Colours::black.withAlpha (0.28f));
+        g.drawEllipse (centre.x + sideX - knobRadius,
+                       centre.y + sideY - knobRadius,
+                       knobRadius * 2.0f,
+                       knobRadius * 2.0f, 1.4f);
     }
 
     // 5. Raised 3D machined chrome top bevel collar
@@ -209,6 +235,10 @@ AdidDeReverbAudioProcessorEditor::AdidDeReverbAudioProcessorEditor (AdidDeReverb
     setupKnob (dereverbSlider);
     setupKnob (focusSlider);
 
+    // Outward 3D perspective angle so left & right knobs reveal their thick metallic cylinders
+    dereverbSlider.getProperties().set ("sideOffsetX", -10.5);
+    focusSlider.getProperties().set    ("sideOffsetX",  10.5);
+
     dereverbAttachment = std::make_unique<SliderAttachment> (audioProcessor.apvts, "dereverb", dereverbSlider);
     focusAttachment    = std::make_unique<SliderAttachment> (audioProcessor.apvts, "focus", focusSlider);
 
@@ -261,17 +291,36 @@ void AdidDeReverbAudioProcessorEditor::buildBrushedMetalTexture (int width, int 
     g.setGradientFill (baseGrad);
     g.fillAll();
 
-    // 2. Fine horizontal brushed anodized aluminum texture
+    // 2. Ultra-fine satin anodized brushed aluminum texture (multi-frequency bands + micro grain)
     juce::Random rng (20261228);
     for (int y = 0; y < height; ++y)
     {
-        const float n = rng.nextFloat();
-        if (n > 0.5f)
-            g.setColour (juce::Colours::white.withAlpha ((n - 0.5f) * 0.095f));
+        const float micro = rng.nextFloat();
+        const float band  = 0.5f + 0.5f * std::sin (static_cast<float> (y) * 0.21f + rng.nextFloat() * 0.35f);
+
+        // Soft satin horizontal sheen streaks
+        if (band > 0.62f)
+            g.setColour (juce::Colours::white.withAlpha ((band - 0.62f) * 0.055f));
+        else if (band < 0.38f)
+            g.setColour (juce::Colours::black.withAlpha ((0.38f - band) * 0.040f));
+        g.drawHorizontalLine (y, 0.0f, (float) width);
+
+        // Crisp 1px brushed micro-grain
+        if (micro > 0.5f)
+            g.setColour (juce::Colours::white.withAlpha ((micro - 0.5f) * 0.072f));
         else
-            g.setColour (juce::Colours::black.withAlpha ((0.5f - n) * 0.060f));
+            g.setColour (juce::Colours::black.withAlpha ((0.5f - micro) * 0.048f));
         g.drawHorizontalLine (y, 0.0f, (float) width);
     }
+
+    // Soft studio overhead radial satin bloom (photorealistic metallic light falloff)
+    juce::ColourGradient radialBloom (juce::Colours::white.withAlpha (0.26f),
+                                      width * 0.38f, height * 0.14f,
+                                      juce::Colours::transparentWhite,
+                                      width * 0.38f, height * 0.92f,
+                                      true);
+    g.setGradientFill (radialBloom);
+    g.fillAll();
 
     // 3. Curved diagonal metallic sheen (just like the reference hardware photo)
     juce::ColourGradient sheen (juce::Colours::white.withAlpha (0.28f), width * 0.22f, -20.0f,
