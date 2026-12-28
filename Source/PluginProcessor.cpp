@@ -150,36 +150,34 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
         forwardFFT.performRealOnlyForwardTransform (work.data(), true);
     }
 
-    // 2. Natural, transparent late-reverb estimation (v1.1)
-    // Key fix: During rising/direct voice energy, reverbEst rises VERY slowly
-    // so it never mistakes a sung vowel or accordion note for room reverb.
-    // Smooth curve keeps 0-50% silky and musical with zero harsh gating.
-    const float smoothAmt = amount * (0.45f + 0.55f * amount);
+    // 2. Balanced sweet-spot late-reverb estimation (v1.4)
+    // Clearly audible room removal while preserving direct vocals & accordion reeds
+    const float smoothAmt = amount * (0.60f + 0.40f * amount);
 
     const float tailDecaySec = instMode
-        ? juce::jmap (focus, 0.90f, 0.42f)
-        : juce::jmap (focus, 0.72f, 0.28f);
+        ? juce::jmap (focus, 0.72f, 0.28f)
+        : juce::jmap (focus, 0.55f, 0.18f);
 
     const float decayCoeff = std::exp (-hopSec / tailDecaySec);
 
-    // Very slow onset tracking prevents eating direct vocals/reeds
-    const float onsetTrack = instMode ? 0.030f : 0.045f;
+    // Balanced onset tracking: ignores fast transients, responds decisively to room reverb
+    const float onsetTrack = instMode ? 0.050f : 0.075f;
 
-    // Musical subtraction ceiling (no hard cutting)
+    // Audible yet musical subtraction range (between gentle v1.2 and aggressive v1.0)
     const float overSub = instMode
-        ? juce::jmap (smoothAmt, 0.0f, 0.68f)
-        : juce::jmap (smoothAmt, 0.0f, 0.95f);
+        ? juce::jmap (smoothAmt, 0.0f, 1.12f)
+        : juce::jmap (smoothAmt, 0.0f, 1.55f);
 
-    // Soft attenuation floor: never chokes voices or tails to silence
+    // Controlled floor: clearly dries the room without chopping words
     const float minGain = instMode
-        ? juce::jmap (smoothAmt, 1.0f, 0.42f)   // max ~ -7.5 dB per bin
-        : juce::jmap (smoothAmt, 1.0f, 0.30f);  // max ~ -10.4 dB per bin
+        ? juce::jmap (smoothAmt, 1.0f, 0.26f)   // max ~ -11.7 dB per bin
+        : juce::jmap (smoothAmt, 1.0f, 0.15f);  // max ~ -16.5 dB per bin
 
-    // Fast transparent opening, smooth natural closing
-    const float attackG  = instMode ? 0.68f : 0.72f;
+    // Fast transparent opening, tighter room-tail release
+    const float attackG  = instMode ? 0.64f : 0.66f;
     const float releaseG = instMode
-        ? juce::jmap (focus, 0.09f, 0.16f)
-        : juce::jmap (focus, 0.12f, 0.22f);
+        ? juce::jmap (focus, 0.14f, 0.24f)
+        : juce::jmap (focus, 0.18f, 0.30f);
 
     const float nyquist = static_cast<float> (sr) * 0.5f;
 
@@ -230,9 +228,9 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
         // Only attenuate noticeably when energy is actually decaying below its recent peak
         const float estLate = reverbEst[(size_t) k] * overSub * bandWeight;
 
-        // Soft-knee amplitude Wiener gain (much gentler than power subtraction)
+        // Balanced soft-knee Wiener curve (pow 0.68 sits between gentle sqrt and hard linear)
         const float ratio = juce::jlimit (0.0f, 1.0f, estLate / (pwr + kEpsilon));
-        float targetG = std::sqrt (juce::jlimit (0.0f, 1.0f, 1.0f - ratio));
+        float targetG = std::pow (juce::jlimit (0.0f, 1.0f, 1.0f - ratio), 0.68f);
 
         // Clamp strictly above floor
         targetG = juce::jlimit (minGain, 1.0f, targetG);
