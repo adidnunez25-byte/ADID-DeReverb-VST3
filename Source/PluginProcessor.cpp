@@ -349,6 +349,7 @@ void AdidDeReverbAudioProcessor::getStateInformation (juce::MemoryBlock& destDat
 {
     auto state = apvts.copyState();
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
+    xml->setAttribute ("uiScale", static_cast<double> (uiScale.load()));
     copyXmlToBinary (*xml, destData);
 }
 
@@ -356,7 +357,11 @@ void AdidDeReverbAudioProcessor::setStateInformation (const void* data, int size
 {
     std::unique_ptr<juce::XmlElement> xmlState (getXmlFromBinary (data, sizeInBytes));
     if (xmlState != nullptr && xmlState->hasTagName (apvts.state.getType()))
+    {
+        if (xmlState->hasAttribute ("uiScale"))
+            setUiScale (static_cast<float> (xmlState->getDoubleAttribute ("uiScale", 1.0)));
         apvts.replaceState (juce::ValueTree::fromXml (*xmlState));
+    }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
