@@ -71,10 +71,11 @@ private:
     std::array<std::vector<float>, 2> outputFifo;
     std::array<std::vector<float>, 2> fftWorkBuffer;
 
-    std::array<float, numBins> smoothPower {};
-    std::array<float, numBins> reverbEst {};
-    std::array<float, numBins> prevGain {};
-    std::array<float, numBins> frameGain {};
+    // Separate per-channel state so STEREO (independent L/R) analysis truly works
+    std::array<std::array<float, numBins>, 2> smoothPower {};
+    std::array<std::array<float, numBins>, 2> reverbEst {};
+    std::array<std::array<float, numBins>, 2> prevGain {};
+    std::array<std::array<float, numBins>, 2> frameGain {};
     std::array<float, numBins> tempGain {};
 
     int fifoWritePos = 0;
