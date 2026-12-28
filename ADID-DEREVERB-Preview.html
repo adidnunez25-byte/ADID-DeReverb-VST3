@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ADID DEREVERB — Vista Previa Interactiva</title>
+<style>
+  * { box-sizing: border-box; user-select: none; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 35%, #23262b, #0c0d0f);
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    color: #cfd4da;
+    padding: 24px;
+  }
+  .chassis {
+    width: 860px;
+    max-width: 100%;
+    height: 440px;
+    position: relative;
+    border-radius: 10px;
+    overflow: hidden;
+    background:
+      repeating-linear-gradient(
+        0deg,
+        rgba(255,255,255,0.04) 0px,
+        rgba(255,255,255,0.04) 1px,
+        rgba(0,0,0,0.025) 1px,
+        rgba(0,0,0,0.025) 2px
+      ),
+      linear-gradient(180deg, #eff1f4 0%, #f2f4f6 18%, #dfe3e8 56%, #cfd4da 100%);
+    box-shadow:
+      0 34px 80px rgba(0,0,0,0.65),
+      inset 0 2px 0 rgba(255,255,255,0.9),
+      inset 0 -2px 0 rgba(0,0,0,0.18),
+      inset 14px 0 0 #3f444a,
+      inset -14px 0 0 #3f444a,
+      inset 18px 0 0 #b8bdc3,
+      inset -18px 0 0 #b8bdc3;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .header {
+    text-align: center;
+    padding-top: 16px;
+  }
+  .header img {
+    height: 62px;
+    width: auto;
+    opacity: 0.88;
+    filter: drop-shadow(0 1px 0 rgba(255,255,255,0.7));
+  }
+  .title {
+    margin-top: 2px;
+    font-size: 25px;
+    font-weight: 400;
+    letter-spacing: 0.38em;
+    color: #2e3238;
+    padding-left: 0.38em;
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    padding: 0 70px;
+    flex: 1;
+  }
+  .knob-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+  .knob-stage {
+    position: relative;
+    width: 196px;
+    height: 196px;
+    cursor: ns-resize;
+  }
+  .arc-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .knob-body {
+    position: absolute;
+    top: 24px;
+    left: 24px;
+    width: 148px;
+    height: 148px;
+    border-radius: 50%;
+    background: linear-gradient(145deg, #f5f7f9 0%, #c6cbd1 40%, #7d838b 70%, #e4e7eb 100%);
+    padding: 6px;
+    box-shadow:
+      0 14px 28px rgba(0,0,0,0.40),
+      0 2px 4px rgba(0,0,0,0.25);
+  }
+  .knob-face {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 25%, #2a2e34 0%, #101215 62%, #070809 100%);
+    border: 1.5px solid #2b2f35;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  .tick-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    pointer-events: none;
+  }
+  .tick {
+    position: absolute;
+    top: 9px;
+    left: 50%;
+    width: 3.5px;
+    height: 14px;
+    transform: translateX(-50%);
+    border-radius: 2px;
+    background: #f4f6f8;
+  }
+  .val {
+    font-size: 30px;
+    font-weight: 400;
+    color: #f3f5f8;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .unit {
+    margin-top: 6px;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    color: #9ea4ac;
+  }
+  .label {
+    font-size: 12px;
+    letter-spacing: 0.28em;
+    color: #3e434a;
+    padding-left: 0.28em;
+  }
+  .mode-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+  .mode-btn {
+    width: 84px;
+    height: 84px;
+    border-radius: 50%;
+    border: none;
+    cursor: pointer;
+    padding: 4px;
+    background: linear-gradient(145deg, #f3f5f7 0%, #8a9097 68%, #dfe3e8 100%);
+    box-shadow: 0 8px 18px rgba(0,0,0,0.36);
+    transition: transform 0.12s ease;
+  }
+  .mode-btn:active { transform: scale(0.95); }
+  .mode-cap {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 25%, #26292e 0%, #0b0c0f 100%);
+    color: #f0f2f5;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid transparent;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .mode-btn.inst .mode-cap {
+    border-color: rgba(224, 69, 39, 0.9);
+    box-shadow: inset 0 0 10px rgba(224, 69, 39, 0.35);
+  }
+  .statusbar {
+    height: 46px;
+    margin: 0 18px;
+    border-top: 1px solid rgba(0,0,0,0.16);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.65);
+    background: rgba(30,34,40,0.035);
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    letter-spacing: 0.16em;
+    color: #2e3238;
+  }
+  .gr { color: #d13d22; font-weight: 600; }
+  .hint {
+    margin-top: 16px;
+    font-size: 12.5px;
+    color: #8f96a0;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<div class="chassis">
+  <div class="header">
+    <img src="Resources/adid-logo-dark.png" alt="ADID Logo" />
+    <div class="title">DEREVERB</div>
+  </div>
+
+  <div class="controls">
+    <div class="knob-wrap">
+      <div class="knob-stage" id="knob-dereverb" data-val="35.0">
+        <svg class="arc-svg" viewBox="0 0 196 196">
+          <path id="bg-arc-1" fill="none" stroke="#9ea2a8" stroke-width="2.8" stroke-linecap="round"/>
+          <path id="val-arc-1" fill="none" stroke="#e04527" stroke-width="4.2" stroke-linecap="round"/>
+        </svg>
+        <div class="knob-body">
+          <div class="knob-face">
+            <div class="tick-ring" id="tick-1"><div class="tick"></div></div>
+            <div class="val" id="val-1">35.0</div>
+            <div class="unit">%</div>
+          </div>
+        </div>
+      </div>
+      <div class="label">DEREVERB</div>
+    </div>
+
+    <div class="mode-wrap">
+      <button class="mode-btn" id="mode-btn" title="Cambiar entre Voz y Acordeón">
+        <div class="mode-cap" id="mode-cap">VOICE</div>
+      </button>
+      <div class="label" id="mode-label">VOZ / DIALOGO</div>
+    </div>
+
+    <div class="knob-wrap">
+      <div class="knob-stage" id="knob-focus" data-val="50.0">
+        <svg class="arc-svg" viewBox="0 0 196 196">
+          <path id="bg-arc-2" fill="none" stroke="#9ea2a8" stroke-width="2.8" stroke-linecap="round"/>
+          <path id="val-arc-2" fill="none" stroke="#e04527" stroke-width="4.2" stroke-linecap="round"/>
+        </svg>
+        <div class="knob-body">
+          <div class="knob-face">
+            <div class="tick-ring" id="tick-2"><div class="tick"></div></div>
+            <div class="val" id="val-2">50.0</div>
+            <div class="unit">%</div>
+          </div>
+        </div>
+      </div>
+      <div class="label">FOCUS</div>
+    </div>
+  </div>
+
+  <div class="statusbar">
+    <div>LATENCY &nbsp;1024 SMP &nbsp;&middot;&nbsp; 21.3 MS</div>
+    <div class="gr" id="gr-readout">GR &nbsp;-3.8 DB</div>
+    <div>48.0 KHZ</div>
+  </div>
+</div>
+
+<div class="hint">Arrastra verticalmente sobre las perillas &bull; Haz clic en el botón central para alternar entre <strong>VOICE</strong> y <strong>INST (Acordeón)</strong></div>
+
+<script>
+  const cx = 98, cy = 98, r = 90;
+  const startDeg = 135, sweepDeg = 270;
+
+  function polar(deg) {
+    const rad = (deg - 90) * Math.PI / 180;
+    return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+  }
+  function arcPath(a0, a1) {
+    const [x0, y0] = polar(a0);
+    const [x1, y1] = polar(a1);
+    const large = (a1 - a0) > 180 ? 1 : 0;
+    return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+  }
+
+  function setupKnob(stageId, bgId, valArcId, tickId, valId) {
+    const stage = document.getElementById(stageId);
+    const bg = document.getElementById(bgId);
+    const va = document.getElementById(valArcId);
+    const tick = document.getElementById(tickId);
+    const vtxt = document.getElementById(valId);
+
+    bg.setAttribute('d', arcPath(startDeg, startDeg + sweepDeg));
+    let val = parseFloat(stage.dataset.val);
+
+    function render() {
+      const pct = Math.max(0, Math.min(100, val));
+      const angle = startDeg + (pct / 100) * sweepDeg;
+      va.setAttribute('d', pct > 0.2 ? arcPath(startDeg, angle) : '');
+      tick.style.transform = `rotate(${angle - 360}deg)`;
+      vtxt.textContent = pct.toFixed(1);
+      stage.dataset.val = pct.toFixed(1);
+      updateGr();
+    }
+
+    let dragging = false, startY = 0, startVal = 0;
+    stage.addEventListener('pointerdown', e => {
+      dragging = true; startY = e.clientY; startVal = val;
+      stage.setPointerCapture(e.pointerId);
+    });
+    stage.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      val = Math.max(0, Math.min(100, startVal + (startY - e.clientY) * 0.55));
+      render();
+    });
+    stage.addEventListener('pointerup', () => dragging = false);
+    render();
+  }
+
+  let instMode = false;
+  function updateGr() {
+    const d = parseFloat(document.getElementById('knob-dereverb').dataset.val || '35');
+    const factor = instMode ? 0.075 : 0.11;
+    const gr = -(d * factor);
+    document.getElementById('gr-readout').innerHTML = `GR &nbsp;${gr.toFixed(1)} DB`;
+  }
+
+  document.getElementById('mode-btn').addEventListener('click', () => {
+    instMode = !instMode;
+    document.getElementById('mode-btn').classList.toggle('inst', instMode);
+    document.getElementById('mode-cap').textContent = instMode ? 'INST' : 'VOICE';
+    document.getElementById('mode-label').textContent = instMode ? 'ACORDEON / INST' : 'VOZ / DIALOGO';
+    updateGr();
+  });
+
+  setupKnob('knob-dereverb', 'bg-arc-1', 'val-arc-1', 'tick-1', 'val-1');
+  setupKnob('knob-focus', 'bg-arc-2', 'val-arc-2', 'tick-2', 'val-2');
+</script>
+</body>
+</html>
