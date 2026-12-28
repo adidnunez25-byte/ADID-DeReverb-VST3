@@ -21,7 +21,6 @@ AdidDeReverbAudioProcessor::AdidDeReverbAudioProcessor()
 #endif
       apvts (*this, nullptr, "PARAMETERS", createParameterLayout())
 {
-    // Periodic Hann window for exact COLA reconstruction at 75% overlap
     for (int i = 0; i < fftSize; ++i)
     {
         window[(size_t) i] = 0.5f * (1.0f - std::cos (2.0f * juce::MathConstants<float>::pi
@@ -34,6 +33,12 @@ AdidDeReverbAudioProcessor::AdidDeReverbAudioProcessor()
         inputFifo[(size_t) ch].assign ((size_t) fftSize, 0.0f);
         outputFifo[(size_t) ch].assign ((size_t) fftSize, 0.0f);
         fftWorkBuffer[(size_t) ch].assign ((size_t) (fftSize * 2), 0.0f);
+    }
+
+    for (int b = 0; b < specBands; ++b)
+    {
+        displayInput[(size_t) b].store (0.0f);
+        displayReduction[(size_t) b].store (0.0f);
     }
 
     resetDspState();
@@ -49,23 +54,33 @@ juce::AudioProcessorValueTreeState::ParameterLayout AdidDeReverbAudioProcessor::
         juce::ParameterID { "dereverb", 1 },
         "DeReverb",
         juce::NormalisableRange<float> (0.0f, 100.0f, 0.1f),
-        35.0f,
+        42.0f,
         juce::AudioParameterFloatAttributes().withLabel ("%")));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "focus", 1 },
         "Focus",
         juce::NormalisableRange<float> (0.0f, 100.0f, 0.1f),
-        50.0f,
+        52.0f,
         juce::AudioParameterFloatAttributes().withLabel ("%")));
 
     params.push_back (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID { "mode", 1 },
         "Mode",
-        juce::StringArray { "VOICE", "INST" },
+        juce::StringArray { "VOICE", "INST", "DEEP" },
         0));
 
     return { params.begin(), params.end() };
+}
+
+void AdidDeReverbAudioProcessor::getSpectrumSnapshot (std::array<float, specBands>& outInput,
+                                                       std::array<float, specBands>& outReduction) const noexcept
+{
+    for (int b = 0; b < specBands; ++b)
+    {
+        outInput[(size_t) b]     = displayInput[(size_t) b].load (std::memory_order_relaxed);
+        outReduction[(size_t) b] = displayReduction[(size_t) b].load (std::memory_order_relaxed);
+    }
 }
 
 const juce::String AdidDeReverbAudioProcessor::getName() const { return JucePlugin_Name; }
@@ -94,6 +109,12 @@ void AdidDeReverbAudioProcessor::resetDspState()
     prevGain.fill (1.0f);
     frameGain.fill (1.0f);
     tempGain.fill (1.0f);
+
+    for (int b = 0; b < specBands; ++b)
+    {
+        displayInput[(size_t) b].store (0.0f);
+        displayReduction[(size_t) b].store (0.0f);
+    }
 
     fifoWritePos = 0;
     hopCounter   = 0;
@@ -125,8 +146,10 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
 {
     const float amountPct = apvts.getRawParameterValue ("dereverb")->load();
     const float focusPct  = apvts.getRawParameterValue ("focus")->load();
-    const int modeIndex   = static_cast<int> (apvts.getRawParameterValue ("mode")->load());
-    const bool instMode   = (modeIndex == 1);
+    const int modeIndex   = juce::jlimit (0, 2, static_cast<int> (apvts.getRawParameterValue ("mode")->load()));
+    // 0 = VOICE (balanced natural vocals), 1 = INST (accordion / instruments), 2 = DEEP (heavy room)
+    const bool instMode = (modeIndex == 1);
+    const bool deepMode = (modeIndex == 2);
 
     const float amount = juce::jlimit (0.0f, 1.0f, amountPct * 0.01f);
     const float focus  = juce::jlimit (0.0f, 1.0f, focusPct * 0.01f);
@@ -150,38 +173,41 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
         forwardFFT.performRealOnlyForwardTransform (work.data(), true);
     }
 
-    // 2. Balanced sweet-spot late-reverb estimation (v1.4)
-    // Clearly audible room removal while preserving direct vocals & accordion reeds
-    const float smoothAmt = amount * (0.60f + 0.40f * amount);
+    // 2. Three-profile late-reverb estimation (v1.5)
+    const float smoothAmt = amount * (0.62f + 0.38f * amount);
 
-    const float tailDecaySec = instMode
-        ? juce::jmap (focus, 0.72f, 0.28f)
-        : juce::jmap (focus, 0.55f, 0.18f);
+    float tailDecaySec = juce::jmap (focus, 0.55f, 0.18f);
+    float onsetTrack   = 0.075f;
+    float overSub      = juce::jmap (smoothAmt, 0.0f, 1.55f);
+    float minGain      = juce::jmap (smoothAmt, 1.0f, 0.15f);
+    float attackG      = 0.66f;
+    float releaseG     = juce::jmap (focus, 0.18f, 0.30f);
+    float curveExp     = 0.68f;
+
+    if (instMode)
+    {
+        tailDecaySec = juce::jmap (focus, 0.72f, 0.28f);
+        onsetTrack   = 0.050f;
+        overSub      = juce::jmap (smoothAmt, 0.0f, 1.12f);
+        minGain      = juce::jmap (smoothAmt, 1.0f, 0.26f);
+        attackG      = 0.64f;
+        releaseG     = juce::jmap (focus, 0.14f, 0.24f);
+        curveExp     = 0.60f;
+    }
+    else if (deepMode)
+    {
+        tailDecaySec = juce::jmap (focus, 0.38f, 0.11f);
+        onsetTrack   = 0.115f;
+        overSub      = juce::jmap (smoothAmt, 0.0f, 2.25f);
+        minGain      = juce::jmap (smoothAmt, 1.0f, 0.08f);
+        attackG      = 0.58f;
+        releaseG     = juce::jmap (focus, 0.24f, 0.38f);
+        curveExp     = 0.85f;
+    }
 
     const float decayCoeff = std::exp (-hopSec / tailDecaySec);
+    const float nyquist    = static_cast<float> (sr) * 0.5f;
 
-    // Balanced onset tracking: ignores fast transients, responds decisively to room reverb
-    const float onsetTrack = instMode ? 0.050f : 0.075f;
-
-    // Audible yet musical subtraction range (between gentle v1.2 and aggressive v1.0)
-    const float overSub = instMode
-        ? juce::jmap (smoothAmt, 0.0f, 1.12f)
-        : juce::jmap (smoothAmt, 0.0f, 1.55f);
-
-    // Controlled floor: clearly dries the room without chopping words
-    const float minGain = instMode
-        ? juce::jmap (smoothAmt, 1.0f, 0.26f)   // max ~ -11.7 dB per bin
-        : juce::jmap (smoothAmt, 1.0f, 0.15f);  // max ~ -16.5 dB per bin
-
-    // Fast transparent opening, tighter room-tail release
-    const float attackG  = instMode ? 0.64f : 0.66f;
-    const float releaseG = instMode
-        ? juce::jmap (focus, 0.14f, 0.24f)
-        : juce::jmap (focus, 0.18f, 0.30f);
-
-    const float nyquist = static_cast<float> (sr) * 0.5f;
-
-    // Track average gain weighted toward active signal bins for realistic GR readout
     float weightedGainSum = 0.0f;
     float weightSum       = 0.0f;
 
@@ -196,53 +222,37 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
             pwr = std::max (pwr, re * re + im * im);
         }
 
-        // Smooth instantaneous power estimate
         smoothPower[(size_t) k] = 0.60f * smoothPower[(size_t) k] + 0.40f * pwr;
 
-        // Asymmetric late-reverb model:
-        //  - Rising energy = likely direct sound -> barely update reverb floor
-        //  - Falling energy = likely room tail -> decay smoothly
         const float currentR = reverbEst[(size_t) k];
         const float sp       = smoothPower[(size_t) k];
 
         if (sp > currentR)
-        {
             reverbEst[(size_t) k] = currentR + onsetTrack * (sp - currentR);
-        }
         else
-        {
             reverbEst[(size_t) k] = currentR * decayCoeff + sp * (1.0f - decayCoeff);
-        }
 
-        // Gentle frequency weighting:
-        // Preserve low-end warmth (< 180 Hz) & airy breath/brilliance (> 7 kHz)
         const float freqHz = (static_cast<float> (k) / static_cast<float> (numBins - 1)) * nyquist;
         float bandWeight = 1.0f;
-        if (freqHz < 160.0f)
-            bandWeight = instMode ? 0.25f : 0.35f;
+        if (freqHz < 150.0f)
+            bandWeight = instMode ? 0.25f : (deepMode ? 0.60f : 0.38f);
         else if (freqHz < 300.0f)
-            bandWeight = instMode ? 0.60f : 0.72f;
+            bandWeight = instMode ? 0.62f : (deepMode ? 0.90f : 0.76f);
         else if (freqHz > 6500.0f)
-            bandWeight = instMode ? 0.45f : 0.58f;
+            bandWeight = instMode ? 0.45f : (deepMode ? 0.85f : 0.60f);
 
-        // Only attenuate noticeably when energy is actually decaying below its recent peak
         const float estLate = reverbEst[(size_t) k] * overSub * bandWeight;
+        const float ratio   = juce::jlimit (0.0f, 1.0f, estLate / (pwr + kEpsilon));
+        float targetG       = std::pow (juce::jlimit (0.0f, 1.0f, 1.0f - ratio), curveExp);
 
-        // Balanced soft-knee Wiener curve (pow 0.68 sits between gentle sqrt and hard linear)
-        const float ratio = juce::jlimit (0.0f, 1.0f, estLate / (pwr + kEpsilon));
-        float targetG = std::pow (juce::jlimit (0.0f, 1.0f, 1.0f - ratio), 0.68f);
-
-        // Clamp strictly above floor
         targetG = juce::jlimit (minGain, 1.0f, targetG);
-
         if (amount <= 0.001f)
             targetG = 1.0f;
 
         tempGain[(size_t) k] = targetG;
     }
 
-    // 3. Wide 5-bin frequency smoothing (eliminates choppy/robotic artifacts)
-    //    + smooth temporal attack/release
+    // 3. 5-bin frequency smoothing + temporal smoothing
     for (int k = 0; k < numBins; ++k)
     {
         float gSmoothed = tempGain[(size_t) k];
@@ -273,10 +283,48 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
     }
 
     const float avgGain = (weightSum > 0.0f) ? (weightedGainSum / weightSum) : 1.0f;
-    const float grDb = juce::jlimit (-18.0f, 0.0f, 20.0f * std::log10 (std::max (avgGain, 1.0e-3f)));
+    const float grDb = juce::jlimit (-24.0f, 0.0f, 20.0f * std::log10 (std::max (avgGain, 1.0e-3f)));
     currentReductionDb.store (grDb);
 
-    // 4. Apply gain mask, inverse FFT, and overlap-add back into output FIFO
+    // Update lock-free logarithmic 64-band live OLED spectrum & gain reduction snapshot
+    constexpr float minFreq = 60.0f;
+    const float maxFreq = std::min (16000.0f, nyquist);
+    const float logRatio = std::log (maxFreq / minFreq);
+
+    for (int b = 0; b < specBands; ++b)
+    {
+        const float t0 = static_cast<float> (b) / static_cast<float> (specBands);
+        const float t1 = static_cast<float> (b + 1) / static_cast<float> (specBands);
+        const float f0 = minFreq * std::exp (logRatio * t0);
+        const float f1 = minFreq * std::exp (logRatio * t1);
+
+        int k0 = juce::jlimit (1, numBins - 1, static_cast<int> ((f0 / nyquist) * (numBins - 1)));
+        int k1 = juce::jlimit (k0, numBins - 1, static_cast<int> ((f1 / nyquist) * (numBins - 1)));
+
+        float pSum = 0.0f;
+        float gMin = 1.0f;
+        int count  = 0;
+        for (int k = k0; k <= k1; ++k)
+        {
+            pSum += smoothPower[(size_t) k];
+            gMin = std::min (gMin, frameGain[(size_t) k]);
+            ++count;
+        }
+        const float pAvg = (count > 0) ? (pSum / static_cast<float> (count)) : 0.0f;
+        const float db   = 10.0f * std::log10 (pAvg + 1.0e-10f);
+        const float normIn = juce::jlimit (0.0f, 1.0f, (db + 52.0f) / 68.0f);
+
+        const float prevIn = displayInput[(size_t) b].load (std::memory_order_relaxed);
+        displayInput[(size_t) b].store (prevIn + (normIn > prevIn ? 0.55f : 0.22f) * (normIn - prevIn),
+                                        std::memory_order_relaxed);
+
+        const float redNorm = juce::jlimit (0.0f, 1.0f, 1.0f - gMin);
+        const float prevRed = displayReduction[(size_t) b].load (std::memory_order_relaxed);
+        displayReduction[(size_t) b].store (prevRed + (redNorm > prevRed ? 0.48f : 0.20f) * (redNorm - prevRed),
+                                            std::memory_order_relaxed);
+    }
+
+    // 4. Apply gain mask, inverse FFT, overlap-add
     constexpr float olaNorm = 1.0f / 1.5f;
 
     for (int ch = 0; ch < activeChannels; ++ch)
