@@ -392,12 +392,15 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
                                             std::memory_order_relaxed);
     }
 
-    // 4. Apply gain mask + gentle presence high-shelf/bell + makeup compensation
-    const float makeupDb = deepMode
-        ? (amount * 2.2f)
-        : (instMode ? (amount * 1.1f) : (amount * 1.8f));
-    const float makeupLin = std::pow (10.0f, makeupDb / 20.0f);
-    const float olaNorm = (1.0f / 1.5f) * makeupLin;
+    // 4. Apply gain mask + dynamic auto-makeup gain (v1.9.2) so voice NEVER loses power
+    // Compensates proportionally to the actual measured GR + smoothAmt curve
+    const float grCutDb    = std::max (0.0f, -grDb);
+    const float autoRatio  = deepMode ? 0.72f : (instMode ? 0.55f : 0.68f);
+    const float maxAutoDb  = deepMode ? 6.8f  : (instMode ? 4.0f  : 5.5f);
+    const float baseLiftDb = deepMode ? (smoothAmt * 2.4f) : (instMode ? (smoothAmt * 1.4f) : (smoothAmt * 2.0f));
+    const float makeupDb   = juce::jlimit (0.0f, maxAutoDb, grCutDb * autoRatio + baseLiftDb * 0.45f);
+    const float makeupLin  = std::pow (10.0f, makeupDb / 20.0f);
+    const float olaNorm    = (1.0f / 1.5f) * makeupLin;
 
     for (int ch = 0; ch < activeChannels; ++ch)
     {
@@ -453,7 +456,9 @@ void AdidDeReverbAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
             const float outSample = outputFifo[(size_t) ch][(size_t) fifoWritePos];
             outputFifo[(size_t) ch][(size_t) fifoWritePos] = 0.0f;
-            buffer.setSample (ch, n, outSample);
+            // Transparent soft safety limiter protects peaks after auto-makeup gain
+            const float safeOut = (std::abs (outSample) > 0.92f) ? std::tanh (outSample) : outSample;
+            buffer.setSample (ch, n, safeOut);
         }
 
         fifoWritePos = (fifoWritePos + 1) & (fftSize - 1);
