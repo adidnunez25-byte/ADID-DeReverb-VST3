@@ -196,8 +196,9 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
         forwardFFT.performRealOnlyForwardTransform (work.data(), true);
     }
 
-    // 2. Three-profile late-reverb estimation (v1.9 - stronger, clearer room removal)
-    const float smoothAmt = amount * (0.72f + 0.28f * amount);
+    // 2. Three-profile late-reverb estimation (v1.9.1 - fast-onset concave knob curve + natural feathering)
+    // Responds clearly right from low percentages (15-35%) while staying smooth & natural at higher values
+    const float smoothAmt = (amount > 0.0f) ? std::pow (amount, 0.58f) : 0.0f;
 
     float tailDecaySec = juce::jmap (focus, 0.45f, 0.13f);
     float onsetTrack   = 0.095f;
@@ -311,13 +312,16 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
         for (int k = 0; k < numBins; ++k)
         {
             float gSmoothed = tempGain[(size_t) k];
-            if (k >= 2 && k < numBins - 2)
+            // 7-bin gentle Gaussian-like frequency smoothing for ultra-natural, zero-metallic tails
+            if (k >= 3 && k < numBins - 3)
             {
-                gSmoothed = 0.10f * tempGain[(size_t) (k - 2)]
+                gSmoothed = 0.05f * tempGain[(size_t) (k - 3)]
+                          + 0.11f * tempGain[(size_t) (k - 2)]
                           + 0.20f * tempGain[(size_t) (k - 1)]
-                          + 0.40f * tempGain[(size_t) k]
+                          + 0.28f * tempGain[(size_t) k]
                           + 0.20f * tempGain[(size_t) (k + 1)]
-                          + 0.10f * tempGain[(size_t) (k + 2)];
+                          + 0.11f * tempGain[(size_t) (k + 2)]
+                          + 0.05f * tempGain[(size_t) (k + 3)];
             }
             else if (k >= 1 && k < numBins - 1)
             {
