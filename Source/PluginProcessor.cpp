@@ -196,36 +196,36 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
         forwardFFT.performRealOnlyForwardTransform (work.data(), true);
     }
 
-    // 2. Three-profile late-reverb estimation (v1.5)
-    const float smoothAmt = amount * (0.62f + 0.38f * amount);
+    // 2. Three-profile late-reverb estimation (v1.9 - stronger, clearer room removal)
+    const float smoothAmt = amount * (0.72f + 0.28f * amount);
 
-    float tailDecaySec = juce::jmap (focus, 0.55f, 0.18f);
-    float onsetTrack   = 0.075f;
-    float overSub      = juce::jmap (smoothAmt, 0.0f, 1.55f);
-    float minGain      = juce::jmap (smoothAmt, 1.0f, 0.15f);
-    float attackG      = 0.66f;
-    float releaseG     = juce::jmap (focus, 0.18f, 0.30f);
-    float curveExp     = 0.68f;
+    float tailDecaySec = juce::jmap (focus, 0.45f, 0.13f);
+    float onsetTrack   = 0.095f;
+    float overSub      = juce::jmap (smoothAmt, 0.0f, 2.15f);
+    float minGain      = juce::jmap (smoothAmt, 1.0f, 0.09f);
+    float attackG      = 0.60f;
+    float releaseG     = juce::jmap (focus, 0.22f, 0.36f);
+    float curveExp     = 0.85f;
 
     if (instMode)
     {
-        tailDecaySec = juce::jmap (focus, 0.72f, 0.28f);
-        onsetTrack   = 0.050f;
-        overSub      = juce::jmap (smoothAmt, 0.0f, 1.12f);
-        minGain      = juce::jmap (smoothAmt, 1.0f, 0.26f);
-        attackG      = 0.64f;
-        releaseG     = juce::jmap (focus, 0.14f, 0.24f);
-        curveExp     = 0.60f;
+        tailDecaySec = juce::jmap (focus, 0.60f, 0.22f);
+        onsetTrack   = 0.068f;
+        overSub      = juce::jmap (smoothAmt, 0.0f, 1.65f);
+        minGain      = juce::jmap (smoothAmt, 1.0f, 0.16f);
+        attackG      = 0.58f;
+        releaseG     = juce::jmap (focus, 0.18f, 0.30f);
+        curveExp     = 0.72f;
     }
     else if (deepMode)
     {
-        tailDecaySec = juce::jmap (focus, 0.38f, 0.11f);
-        onsetTrack   = 0.115f;
-        overSub      = juce::jmap (smoothAmt, 0.0f, 2.25f);
-        minGain      = juce::jmap (smoothAmt, 1.0f, 0.08f);
-        attackG      = 0.58f;
-        releaseG     = juce::jmap (focus, 0.24f, 0.38f);
-        curveExp     = 0.85f;
+        tailDecaySec = juce::jmap (focus, 0.30f, 0.08f);
+        onsetTrack   = 0.140f;
+        overSub      = juce::jmap (smoothAmt, 0.0f, 2.95f);
+        minGain      = juce::jmap (smoothAmt, 1.0f, 0.04f);
+        attackG      = 0.52f;
+        releaseG     = juce::jmap (focus, 0.28f, 0.44f);
+        curveExp     = 1.05f;
     }
 
     const float decayCoeff = std::exp (-hopSec / tailDecaySec);
@@ -295,10 +295,10 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
                     : juce::jlimit (0.0f, 1.0f, (drr - 1.15f) / 1.55f));
 
             float targetG = std::pow (juce::jlimit (0.0f, 1.0f, 1.0f - ratio), curveExp);
-            targetG = targetG + directProtect * (1.0f - targetG) * (deepMode ? 0.72f : 0.88f);
+            targetG = targetG + directProtect * (1.0f - targetG) * (deepMode ? 0.45f : 0.62f);
 
             if (! instMode && freqHz >= 1200.0f && freqHz <= 4200.0f)
-                targetG = juce::jmax (targetG, juce::jmap (smoothAmt, 1.0f, deepMode ? 0.34f : 0.48f));
+                targetG = juce::jmax (targetG, juce::jmap (smoothAmt, 1.0f, deepMode ? 0.16f : 0.28f));
 
             targetG = juce::jlimit (minGain, 1.0f, targetG);
             if (amount <= 0.001f)
