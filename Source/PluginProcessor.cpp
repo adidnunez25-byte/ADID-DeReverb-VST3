@@ -392,15 +392,14 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
                                             std::memory_order_relaxed);
     }
 
-    // 4. Apply gain mask + dynamic auto-makeup gain (v1.9.2) so voice NEVER loses power
-    // Compensates proportionally to the actual measured GR + smoothAmt curve
-    const float grCutDb    = std::max (0.0f, -grDb);
-    const float autoRatio  = deepMode ? 0.72f : (instMode ? 0.55f : 0.68f);
-    const float maxAutoDb  = deepMode ? 6.8f  : (instMode ? 4.0f  : 5.5f);
-    const float baseLiftDb = deepMode ? (smoothAmt * 2.4f) : (instMode ? (smoothAmt * 1.4f) : (smoothAmt * 2.0f));
-    const float makeupDb   = juce::jlimit (0.0f, maxAutoDb, grCutDb * autoRatio + baseLiftDb * 0.45f);
-    const float makeupLin  = std::pow (10.0f, makeupDb / 20.0f);
-    const float olaNorm    = (1.0f / 1.5f) * makeupLin;
+    // 4. Apply gain mask + SELECTIVE direct-only vocal boost (v1.9.3)
+    // Crucial fix: NEVER boost suppressed reverb-tail bins uniformly!
+    // Boost ONLY bins where frameGain is near 1.0 (direct voice / accordion),
+    // keeping the room echo bone-dry exactly like v1.9.1 while restoring full voice power!
+    const float maxDirectDb = deepMode ? (smoothAmt * 4.8f)
+                            : (instMode ? (smoothAmt * 2.8f) : (smoothAmt * 4.0f));
+    const float maxDirectLin = std::pow (10.0f, maxDirectDb / 20.0f);
+    constexpr float olaNorm  = 1.0f / 1.5f;
 
     for (int ch = 0; ch < activeChannels; ++ch)
     {
@@ -409,7 +408,6 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
         for (int k = 0; k < numBins; ++k)
         {
             const float freqHz = (static_cast<float> (k) / static_cast<float> (numBins - 1)) * nyquist;
-            // Smooth musical presence curve centered around 2.8 kHz - 9 kHz
             float presMult = 1.0f;
             if (freqHz > 1400.0f && std::abs (presDb) > 0.01f)
             {
@@ -418,7 +416,12 @@ void AdidDeReverbAudioProcessor::processSpectralFrame()
                 presMult = 1.0f + (presPeak - 1.0f) * smoothRamp;
             }
 
-            const float g = fGain[(size_t) k] * presMult;
+            // Only apply power boost where the bin is direct foreground (fg high), NOT room tail (fg low)
+            const float fg = fGain[(size_t) k];
+            const float directMask = fg * fg;
+            const float selectiveBoost = 1.0f + (maxDirectLin - 1.0f) * directMask;
+
+            const float g = fg * presMult * selectiveBoost;
             work[(size_t) (2 * k)]     *= g;
             work[(size_t) (2 * k + 1)] *= g;
         }
